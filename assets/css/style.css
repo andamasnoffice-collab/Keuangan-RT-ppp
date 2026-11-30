@@ -715,3 +715,59 @@ button,a,input,select,textarea{touch-action:manipulation}
 .public-cashflow-item small{font-size:12px;color:var(--muted)}
 .public-cashflow-item strong{font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:700px){.public-category-month-details{padding:11px}.public-cashflow-item{gap:8px}.public-cashflow-item strong{font-size:13px}}
+
+
+/* UI simplification pass — clearer hierarchy, readable figures and easier navigation */
+body{line-height:1.5}
+.nav-group-title{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:7px 12px;border-radius:8px;cursor:pointer;user-select:none;transition:background .15s,color .15s}
+.nav-group-title:hover{background:rgba(255,255,255,.07);color:#fff}
+.nav-group-title::after{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);transition:transform .15s;opacity:.75;flex:0 0 auto}
+.nav-group.is-collapsed .nav-group-title::after{transform:rotate(-45deg)}
+.nav-group.is-collapsed .nav-item{display:none}
+.nav-group{gap:4px}
+.nav-item{min-height:44px;font-size:13px}
+.nav-item svg{flex:0 0 19px}
+.stat .label{font-size:12px;line-height:1.4}
+.stat .value{line-height:1.25;overflow-wrap:anywhere}
+.stat .sub{font-size:11px;line-height:1.45}
+.section-head{align-items:center}
+.section-head p{line-height:1.5}
+.panel h3,.section-head h3{line-height:1.35}
+.field{gap:8px;line-height:1.4}
+.field input,.field select,.field textarea,.search-input{min-height:44px}
+.btn{min-height:40px}
+.btn.full{min-height:48px}
+.table-wrap{border-radius:13px}
+th,td{line-height:1.45}
+.empty{line-height:1.6}
+@media(max-width:760px){
+ .nav-group-title{min-height:40px;padding:9px 12px;font-size:10px}
+ .nav-item{min-height:46px;padding:11px 12px;font-size:13px}
+ .content{padding-top:15px}
+ .section-head{align-items:flex-start}
+ .stat .label{font-size:11px}
+ .stat .value{font-size:clamp(15px,4.2vw,19px)}
+ .stat .sub{font-size:10px}
+ .field{margin:13px 0}
+ .field input,.field select,.field textarea,.search-input{min-height:46px}
+ .toolbar>.btn,.toolbar>button{min-height:46px}
+ .table-wrap{border-radius:11px}
+}
+@media(max-width:480px){
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .stat{padding:12px 10px}
+ .stat .value{font-size:clamp(14px,4vw,18px)}
+ .stat .label{font-size:10px}
+ .stat .sub{font-size:10px}
+ .section-head h3{font-size:14px}
+ .section-head p{font-size:11px}
+ .mobile-action-dock{gap:5px}
+ .dock-action{font-size:9px;min-height:56px}
+}
+@media(max-width:360px){
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stat{padding:10px 8px}
+ .stat .value{font-size:14px}
+ .dock-action{font-size:8px}
+}
+:root[data-theme="dark"] .nav-group-title:hover{background:rgba(255,255,255,.09)}
