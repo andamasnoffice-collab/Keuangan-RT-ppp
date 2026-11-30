@@ -71,6 +71,24 @@ $("#loginForm").addEventListener("submit", async e=>{
 });
 $("#logoutBtn").addEventListener("click",()=>logout());
 $("#mobileMenu").addEventListener("click",()=>$(".sidebar").classList.toggle("open"));
+/* Keep the long manager menu compact; the active section opens automatically. */
+document.querySelectorAll("#sideNav .nav-group").forEach((group,index)=>{
+  const heading=group.querySelector(".nav-group-title");
+  if(!heading)return;
+  heading.setAttribute("role","button");
+  heading.setAttribute("tabindex","0");
+  heading.setAttribute("aria-expanded",index<2?"true":"false");
+  if(index>=2)group.classList.add("is-collapsed");
+  const toggle=()=>{
+    const collapsed=group.classList.toggle("is-collapsed");
+    heading.setAttribute("aria-expanded",String(!collapsed));
+  };
+  heading.addEventListener("click",toggle);
+  heading.addEventListener("keydown",event=>{
+    if(event.key==="Enter"||event.key===" "){event.preventDefault();toggle();}
+  });
+});
+
 document.addEventListener("click",e=>{
   const drawer=$(".sidebar");
   if(!drawer?.classList.contains("open"))return;
@@ -113,6 +131,8 @@ $("#mobileActionDock").addEventListener("click",async e=>{
 
 $("#sideNav").addEventListener("click",e=>{
   const b=e.target.closest("[data-page]"); if(!b)return;
+  const activeGroup=b.closest(".nav-group");
+  if(activeGroup){activeGroup.classList.remove("is-collapsed");activeGroup.querySelector(".nav-group-title")?.setAttribute("aria-expanded","true");}
   if(!currentUser && !["dashboard","publicBills"].includes(b.dataset.page)) return;
   page=b.dataset.page; document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x===b));
   $(".sidebar").classList.remove("open"); currentUser ? render() : renderGuestPage();
