@@ -284,6 +284,8 @@ export async function createMonthlyBills(period, recordedBy) {
     if(period<goLivePeriod) throw new Error("Periode tagihan tidak boleh sebelum titik awal pembukuan "+goLivePeriod+".");
     const active=Object.entries(homes).filter(([,h])=>h && h.status!=="empty" && h.status!=="inactive");
     if(!active.length) throw new Error("Tidak ada rumah aktif/kontrak yang dapat dibuatkan tagihan.");
+    const billableHouseholdCount=active.filter(([,h])=>["kas","air","sampah"].some(cat=>isHouseholdBillingEnabled(h,cat))).length;
+    if(!billableHouseholdCount) throw new Error("Semua kategori kewajiban rumah sedang OFF. Tidak ada tagihan yang dibuat.");
     if(Object.keys(existing).length) throw new Error("Data tagihan periode ini sudah ada. Proses dihentikan agar tidak menimpa tagihan.");
     const updates={},summaryDeltas=[];
     const now=Date.now();
@@ -361,7 +363,7 @@ export async function createMonthlyBills(period, recordedBy) {
       }
     }
     updates[`billing_runs/${period}/status`]="processing";
-    updates[`billing_runs/${period}/householdCount`]=active.length;
+    updates[`billing_runs/${period}/householdCount`]=billableHouseholdCount;
     updates[`billing_runs/${period}/rates`]={kasMonthly:Number(settings.kasMonthly)||0,sampahMonthly:Number(settings.sampahMonthly)||0,waterAdmin:Number(settings.waterAdmin)||0,waterPerM3:Number(settings.waterPerM3)||0};
     updates[`billing_runs/${period}/recordedBy`]=recordedBy||null;
     const verifyPaths=[`billing_runs/${period}/status`,`bills/${period}`];
@@ -378,7 +380,7 @@ export async function createMonthlyBills(period, recordedBy) {
     }
     await update(lockRef,{status:"completed",completedAt:Date.now()});
     await refreshPublicSnapshotSafely();
-    return {period,householdCount:active.length};
+    return {period,householdCount:billableHouseholdCount};
   } catch(error) {
     await set(lockRef,{status:primaryCommitted?"needs_reconciliation":"failed",failedAt:Date.now(),recordedBy:recordedBy||null,error:String(error.message||error)});
     throw error;
