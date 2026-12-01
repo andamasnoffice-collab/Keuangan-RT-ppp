@@ -57,6 +57,7 @@ export function watch(path, callback, onError=console.error) {
     if(stopValue) stopValue();
   };
 }
+export function isHouseholdBillingEnabled(house, category) { return house?.billingEnabled?.[category] !== false; }
 export async function saveHousehold(data) {
   if (!db) throw new Error("Firebase belum dikonfigurasi.");
   const id = data.id || push(root("households")).key;
@@ -226,7 +227,7 @@ export async function syncHouseholdBillingHistory(householdId) {
   const updates={},now=Date.now();
   let created=0;
   for(const cat of ["kas","sampah"]){
-    if(rates[cat]<=0) continue;
+    if(!isHouseholdBillingEnabled(house,cat)||rates[cat]<=0) continue;
     for(let period=start;period<goLive;period=nextMonth(period)){
       const existingLedger=ledger?.[period]?.[cat];
       const existingBill=await read("bills/"+period+"/"+householdId+"/"+cat);
@@ -292,6 +293,7 @@ export async function createMonthlyBills(period, recordedBy) {
       const legacyStart=h.openingArrearsPeriod||goLivePeriod;
       const startFor=(cat)=>validPeriod(arrearsStart[cat])?arrearsStart[cat]:(validPeriod(h.billingStartPeriod)?h.billingStartPeriod:(h.openingArrearsRecorded&&validPeriod(legacyStart)?legacyStart:null));
       for(const cat of ["kas","sampah"]){
+        if(!isHouseholdBillingEnabled(h,cat))continue;
         const start=startFor(cat);
         if(!start||start>=goLivePeriod)continue;
         const rate=raw[cat];
@@ -306,16 +308,16 @@ export async function createMonthlyBills(period, recordedBy) {
         }
       }
       const airOpening=Math.max(0,Number(h.openingArrears?.air)||0);
-      const applyAirOpening=airOpening>0&&!h.openingAirArrearsRecorded&&goLivePeriod<=period&&(allArrears?.[id]?.[goLivePeriod]?.air===undefined||allArrears?.[id]?.[goLivePeriod]?.air===null);
+      const applyAirOpening=isHouseholdBillingEnabled(h,"air")&&airOpening>0&&!h.openingAirArrearsRecorded&&goLivePeriod<=period&&(allArrears?.[id]?.[goLivePeriod]?.air===undefined||allArrears?.[id]?.[goLivePeriod]?.air===null);
       const fixedAdvance=advancePayments?.[id]?.[period]||{};
-      const kasBillAmount=fixedAdvance.kas?Math.max(0,Number(fixedAdvance.kas.rate)||Number(fixedAdvance.kas.amount)||raw.kas):raw.kas;
-      const sampahBillAmount=fixedAdvance.sampah?Math.max(0,Number(fixedAdvance.sampah.rate)||Number(fixedAdvance.sampah.amount)||raw.sampah):raw.sampah;
+      const kasBillAmount=isHouseholdBillingEnabled(h,"kas")?(fixedAdvance.kas?Math.max(0,Number(fixedAdvance.kas.rate)||Number(fixedAdvance.kas.amount)||raw.kas):raw.kas):0;
+      const sampahBillAmount=isHouseholdBillingEnabled(h,"sampah")?(fixedAdvance.sampah?Math.max(0,Number(fixedAdvance.sampah.rate)||Number(fixedAdvance.sampah.amount)||raw.sampah):raw.sampah):0;
       const kasAdvance=fixedAdvance.kas?Math.min(kasBillAmount,Math.max(0,Number(fixedAdvance.kas.amount)||0)):0;
       const sampahAdvance=fixedAdvance.sampah?Math.min(sampahBillAmount,Math.max(0,Number(fixedAdvance.sampah.amount)||0)):0;
       const row={
-        kas:{amount:kasBillAmount,paidAmount:kasAdvance,remaining:Math.max(0,kasBillAmount-kasAdvance),status:kasBillAmount===0||kasAdvance>=kasBillAmount?"paid":kasAdvance>0?"partial":"unpaid",...(kasAdvance?{advancePaymentId:fixedAdvance.kas.paymentId,advancePaidAt:fixedAdvance.kas.paidAt,rateLocked:kasBillAmount}:{}),createdAt:now},
-        sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now},
-        air:{amount:raw.air,adminAmount:raw.air,usage:0,usageAmount:0,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:raw.air,status:raw.air>0?"unpaid":"paid",createdAt:now}
+        ...(isHouseholdBillingEnabled(h,"kas")?{kas:{amount:kasBillAmount,paidAmount:kasAdvance,remaining:Math.max(0,kasBillAmount-kasAdvance),status:kasBillAmount===0||kasAdvance>=kasBillAmount?"paid":kasAdvance>0?"partial":"unpaid",...(kasAdvance?{advancePaymentId:fixedAdvance.kas.paymentId,advancePaidAt:fixedAdvance.kas.paidAt,rateLocked:kasBillAmount}:{}),createdAt:now}}:{}),
+        ...(isHouseholdBillingEnabled(h,"sampah")?{sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now}}:{}),
+        ...(isHouseholdBillingEnabled(h,"air")?{air:{amount:raw.air,adminAmount:raw.air,usage:0,usageAmount:0,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:raw.air,status:raw.air>0?"unpaid":"paid",createdAt:now}}:{})
       };
       if(applyAirOpening){row.air.amount+=airOpening;row.air.remaining+=airOpening;row.air.openingArrears=airOpening;row.air.status="unpaid";updates["households/"+id+"/openingAirArrearsRecorded"]=true;}
       if(applyAirOpening){
@@ -324,6 +326,7 @@ export async function createMonthlyBills(period, recordedBy) {
       }
       const applied={};
       for(const cat of ["air"]){
+        if(!row[cat])continue;
         const available=Math.max(0,Number(deposits?.[id]?.[cat])||0);
         const used=Math.min(available,Math.max(0,Number(row[cat].remaining)||0));
         if(used>0){
@@ -336,9 +339,10 @@ export async function createMonthlyBills(period, recordedBy) {
           updates[`deposit_ledger/${ledgerRef.key}`]={householdId:id,category:cat,amount:-used,before:available,after:available-used,type:"deposit_auto_applied",date:period+"-01",period,createdAt:now,recordedBy:recordedBy||null};
         }
       }
-      updates[`bills/${period}/${id}`]=row;
-      updates[`arrearsLedger/${id}/${period}`]={kas:row.kas.remaining,sampah:row.sampah.remaining,air:row.air.remaining,updatedAt:now};
+      if(Object.keys(row).length)updates[`bills/${period}/${id}`]=row;
+      updates[`arrearsLedger/${id}/${period}`]={...(row.kas?{kas:row.kas.remaining}:{}),...(row.sampah?{sampah:row.sampah.remaining}:{}),...(row.air?{air:row.air.remaining}:{}),updatedAt:now};
       for(const cat of ["kas","sampah","air"]){
+        if(!row[cat])continue;
         const invoice=buildInvoiceJournal({id:"invoice_"+period+"_"+id+"_"+cat,period,date:period+"-01",householdId:id,category:cat,amount:cat==="air"?Math.max(0,row.air.amount-Number(row.air.openingArrears||0)):row[cat].amount,createdAt:now});
         if(invoice)updates[`journal_entries/${invoice.id}`]=invoice;
         const advanceAmount=cat==="kas"?kasAdvance:cat==="sampah"?sampahAdvance:0;
@@ -368,10 +372,9 @@ export async function createMonthlyBills(period, recordedBy) {
     await writeAndVerify(updates,verifyPaths);
     primaryCommitted=true;
     for(const item of summaryDeltas)await retryIdempotent(()=>applyMonthlySummaryDelta(period,item.id,{type:"income",category:item.category,amount:item.amount,date:period+"-01",description:item.description}));
-    for(const [id,row] of active.map(([id])=>[id,updates[`bills/${period}/${id}`]])){
-      await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,"kas",row.kas.remaining));
-      await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,"air",row.air.remaining));
-      await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,"sampah",row.sampah.remaining));
+    for(const [id] of active){
+      const row=updates[`bills/${period}/${id}`]||{};
+      for(const cat of ["kas","air","sampah"])if(row[cat])await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,cat,row[cat].remaining));
     }
     await update(lockRef,{status:"completed",completedAt:Date.now()});
     await refreshPublicSnapshotSafely();
@@ -413,6 +416,7 @@ export async function importWaterStatement({period,rows,recordedBy}) {
         house={id,block,headName:String(row.headName||"Belum dilengkapi").trim()||"Belum dilengkapi",address:"Perlu dilengkapi",phone:"",whatsapp:{primaryNumber:"",enabled:false},initialWaterMeter:initial,currentWaterMeter:initial,status:"active",members:{head:{name:String(row.headName||"Belum dilengkapi"),relation:"kepala_keluarga",status:"active"}},createdAt:now,updatedAt:now,importedFrom:"water_statement"};
         updates[`households/${id}`]=house;byBlock.set(key,house);createdIds.add(id);created++;
       }else matched++;
+      if(!isHouseholdBillingEnabled(house,"air")){needsReview++;continue;}
       const hasMeters=row.previousMeter!==null&&row.previousMeter!==""&&row.currentMeter!==null&&row.currentMeter!=="";
       const previous=hasMeters?Number(row.previousMeter):null;
       const current=hasMeters?Number(row.currentMeter):null;
@@ -509,6 +513,7 @@ export async function saveWaterReading({period,householdId,currentMeter,recorded
     read(`households/${householdId}`),getBillingSettings(),read(`bills/${period}/${householdId}/air`),read(`water_readings/${period}/${householdId}`)
   ]);
   if(!house) throw new Error("Data rumah tidak ditemukan.");
+  if(!isHouseholdBillingEnabled(house,"air")) throw new Error("Kewajiban Air rumah ini sedang OFF. Aktifkan kembali sebelum mencatat meter/tagihan baru.");
   if(!bill) throw new Error("Tagihan periode ini belum dibuat. Buat tagihan bulan berjalan terlebih dahulu.");
   if(existingReading) throw new Error("Meter air rumah ini sudah dicatat untuk periode tersebut. Koreksi harus dilakukan melalui prosedur koreksi, bukan input ulang.");
   const previous=Number(house.currentWaterMeter??house.initialWaterMeter)||0;
