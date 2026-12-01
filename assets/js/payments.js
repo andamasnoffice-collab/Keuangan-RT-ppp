@@ -1,7 +1,7 @@
 import { ref, push } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { buildPaymentJournal, paymentRecognizedCash } from "./accounting.js?v=20261126-cashflowfix2";
 import { db } from "./firebase.js";
-import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261126-cashflow-detail2";
+import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261201-category-toggle1";
 
 const categories=["kas","air","sampah"];
 const fixedCategories=["kas","sampah"];
@@ -28,6 +28,8 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
     box.innerHTML='<div class="empty">Mengambil tagihan dan deposit…</div>';
     try{
       const [ledger,dep,settings,advances]=await Promise.all([getHouseholdArrearLedger(id),read("deposits/"+id),getBillingSettings(),read("fixed_advance_payments/"+id)]);
+      const selectedHouse=households?.[id]||{};
+      const categoryEnabled=cat=>selectedHouse.billingEnabled?.[cat]!==false;
       const periods=Object.keys(ledger||{}).filter(p=>/^\d{4}-(0[1-9]|1[0-2])$/.test(p)).sort();
       const periodBills=periods.map(period=>({period,categories:ledger[period]||{}}));
       const rowsFor=cat=>periodBills.filter(row=>num(row.categories?.[cat])>0);
@@ -49,8 +51,9 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         const advance=advances?.[row.period]?.[cat]||null;
         const currentRate=Number(cat==="kas"?settings.kasMonthly:settings.sampahMonthly)||0;
         const lockedRate=Number(advance?.rate)||currentRate;
-        const amount=hasBill?num(row.categories[cat]):future?Math.max(0,lockedRate-num(advance?.amount)):0;
-        return {...row,billExists:hasBill||future,sequence:hasBill||future,future,advance,amount,waived,paid:waived||hasBill?num(row.categories[cat])===0:!!advance&&num(advance.amount)>=lockedRate};
+        const enabled=categoryEnabled(cat);
+        const amount=hasBill?num(row.categories[cat]):future&&enabled?Math.max(0,lockedRate-num(advance?.amount)):0;
+        return {...row,billExists:hasBill||(future&&enabled),sequence:hasBill||(future&&enabled),future,advance,amount,waived,paid:waived||hasBill?num(row.categories[cat])===0:!!advance&&num(advance.amount)>=lockedRate};
       })]));
       const airRows=rowsFor("air");
       const airGross=airRows.reduce((sum,row)=>sum+num(row.categories.air),0);
@@ -62,7 +65,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
           ${fixedCategories.map(cat=>{
             const rows=fixedRows[cat];
             return `<section class="payment-category" data-category="${cat}">
-              <div class="payment-category-head"><div><h4>${labels[cat]}</h4><span class="muted tiny">Centang bulan yang dilunasi penuh</span></div><strong class="fixed-total">${money(0)}</strong></div>
+              <div class="payment-category-head"><div><h4>${labels[cat]} ${categoryEnabled(cat)?"":"· OFF"}</h4><span class="muted tiny">${categoryEnabled(cat)?"Centang bulan yang dilunasi penuh":"Tagihan baru dihentikan; tunggakan lama tetap dapat dilunasi"}</span></div><strong class="fixed-total">${money(0)}</strong></div>
               <div class="payment-month-checklist" data-fixed-list="${cat}">
                 ${rows.map(row=>{
                   const paid=row.paid||row.billExists&&row.amount===0;
@@ -75,13 +78,13 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
             </section>`;
           }).join("")}
           <section class="payment-category" data-category="air">
-            <div class="payment-category-head"><div><h4>Air</h4><span class="muted tiny">Pembayaran nominal bebas</span></div><strong>${money(airGross)}</strong></div>
+            <div class="payment-category-head"><div><h4>Air ${categoryEnabled("air")?"":"· OFF"}</h4><span class="muted tiny">${categoryEnabled("air")?"Pembayaran nominal bebas":airGross>0?"Hanya pelunasan tunggakan lama":"Tagihan Air baru dihentikan"}</span></div><strong>${money(airGross)}</strong></div>
             <div class="payment-metrics payment-arrears-metrics">
               <div><small>Total sisa tagihan Air</small><b>${money(airGross)}</b></div>
               <div><small>Deposit Air tersedia</small><b>${money(airDeposit)}</b></div>
             </div>
             <div class="muted tiny payment-deposit-note">Deposit Air otomatis digunakan sebesar ${money(airDepositUsed)}. Deposit Kas RT dan Sampah tidak digunakan.</div>
-            <label class="field payment-amount-field">Nominal tunai Air (Rp)<input class="air-payment-amount" type="text" inputmode="numeric" data-rupiah value="0"><small class="payment-result">Belum ada pembayaran Air.</small></label>
+            <label class="field payment-amount-field">Nominal tunai Air (Rp)<input class="air-payment-amount" type="text" inputmode="numeric" data-rupiah value="0" ${!categoryEnabled("air")&&airGross<=0?"disabled":""}><small class="payment-result">${!categoryEnabled("air")&&airGross<=0?"Kategori Air OFF. Tidak ada tagihan lama yang dapat dibayar.":"Pembayaran untuk tagihan Air dan tunggakan lama."}</small></label>
           </section>
         </div>
         <div class="form-grid payment-meta">
