@@ -771,3 +771,12 @@ th,td{line-height:1.45}
  .dock-action{font-size:8px}
 }
 :root[data-theme="dark"] .nav-group-title:hover{background:rgba(255,255,255,.09)}
+
+
+/* Per-house category billing switches */
+.category-billing-box{padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)}
+.category-billing-options{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.category-billing-options label{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:700;font-size:12px}
+.category-billing-options input{width:17px;height:17px;accent-color:var(--green)}
+.house-billing-state{display:block;margin-top:5px;color:var(--muted);font-size:10px;line-height:1.4;white-space:nowrap}
+:root[data-theme="dark"] .category-billing-box{background:var(--surface-soft);border-color:var(--line)}
