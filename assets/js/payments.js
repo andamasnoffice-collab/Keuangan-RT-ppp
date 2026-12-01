@@ -53,7 +53,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         const lockedRate=Number(advance?.rate)||currentRate;
         const enabled=categoryEnabled(cat);
         const amount=hasBill?num(row.categories[cat]):future&&enabled?Math.max(0,lockedRate-num(advance?.amount)):0;
-        return {...row,billExists:hasBill||(future&&enabled),sequence:hasBill||(future&&enabled),future,advance,amount,waived,paid:waived||hasBill?num(row.categories[cat])===0:!!advance&&num(advance.amount)>=lockedRate};
+        return {...row,billExists:hasBill||(future&&enabled),sequence:hasBill||(future&&enabled),future,advance,amount,waived,paid:waived||hasBill?num(row.categories[cat])===0:(enabled&&!!advance&&num(advance.amount)>=lockedRate)};
       })]));
       const airRows=rowsFor("air");
       const airGross=airRows.reduce((sum,row)=>sum+num(row.categories.air),0);
@@ -124,7 +124,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         const sampah=getSelected("sampah").reduce((s,c)=>s+num(c.dataset.amount),0);
         const airCash=parseRupiah(airInput.value);
         const airApplied=Math.min(airCash,Math.max(0,airGross-airDepositUsed));
-        const surplus=Math.max(0,airCash-airApplied);
+        const surplus=categoryEnabled("air")?Math.max(0,airCash-airApplied):0;
         const airShort=Math.max(0,airGross-airDepositUsed-airApplied);
         box.querySelector("#sumKas").textContent=money(kas);
         box.querySelector("#sumSampah").textContent=money(sampah);
@@ -151,7 +151,8 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         const button=box.querySelector("#savePayment");
         const selected=Object.fromEntries(fixedCategories.map(cat=>[cat,getSelected(cat).map(c=>({period:c.dataset.period,amount:num(c.dataset.amount),future:c.dataset.future==="true"}))]));
         const kasTotal=selected.kas.reduce((s,x)=>s+x.amount,0),sampahTotal=selected.sampah.reduce((s,x)=>s+x.amount,0);
-        const airCash=parseRupiah(airInput.value),airApplied=Math.min(airCash,Math.max(0,airGross-airDepositUsed)),airSurplus=Math.max(0,airCash-airApplied);
+        const airCash=parseRupiah(airInput.value),airApplied=Math.min(airCash,Math.max(0,airGross-airDepositUsed)),airSurplus=categoryEnabled("air")?Math.max(0,airCash-airApplied):0;
+        if(!categoryEnabled("air")&&airCash>Math.max(0,airGross-airDepositUsed)){toast("Air sedang OFF. Pembayaran hanya dapat sebesar sisa tunggakan lama; kelebihan tidak dapat dijadikan deposit baru.");return;}
         if(!kasTotal&&!sampahTotal&&!airDepositUsed&&!airCash){toast("Centang bulan Kas RT/Sampah atau isi pembayaran Air terlebih dahulu.");return;}
         const date=box.querySelector("#paymentDate").value;
         if(!date){toast("Tanggal pembayaran wajib diisi.");return;}
