@@ -342,7 +342,7 @@ export async function createMonthlyBills(period, recordedBy) {
         }
       }
       if(Object.keys(row).length)updates[`bills/${period}/${id}`]=row;
-      updates[`arrearsLedger/${id}/${period}`]={...(row.kas?{kas:row.kas.remaining}:{}),...(row.sampah?{sampah:row.sampah.remaining}:{}),...(row.air?{air:row.air.remaining}:{}),updatedAt:now};
+      updates[`arrearsLedger/${id}/${period}`]={...(allArrears?.[id]?.[period]||{}),...(row.kas?{kas:row.kas.remaining}:{}),...(row.sampah?{sampah:row.sampah.remaining}:{}),...(row.air?{air:row.air.remaining}:{}),updatedAt:now};
       for(const cat of ["kas","sampah","air"]){
         if(!row[cat])continue;
         const invoice=buildInvoiceJournal({id:"invoice_"+period+"_"+id+"_"+cat,period,date:period+"-01",householdId:id,category:cat,amount:cat==="air"?Math.max(0,row.air.amount-Number(row.air.openingArrears||0)):row[cat].amount,createdAt:now});
