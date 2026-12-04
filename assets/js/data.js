@@ -1189,7 +1189,7 @@ export async function createSpreadsheetBackupPayload() {
       summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense]);
     }
     summaryRows.push(["TOTAL",...Array.from({length:6},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0)),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[7])||0),0),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[8])||0),0)]);
-    sheets.push({name:"Rekap "+year,rows:summaryRows});
+    sheets.push({name:"Rekap Setiap Bulan "+year,rows:summaryRows});
   }
   return {format:"keuangan-rt-spreadsheet-backup",formatVersion:1,createdAt:new Date().toISOString(),years:sortedYears,sheets};
 }
