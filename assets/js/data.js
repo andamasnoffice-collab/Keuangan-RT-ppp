@@ -339,7 +339,7 @@ export async function createMonthlyBills(period, recordedBy) {
           const sanctionUsageAmount=sanctioned&&mode==="highest_usage"?Math.round(highestUsage*(Number(settings.waterPerM3)||0)):0;
           const amount=raw.air+sanctionAmount+sanctionUsageAmount;
           return {amount,adminAmount:raw.air,usage:0,usageAmount:sanctionUsageAmount,billedUsage:highestUsage,sanctionApplied:sanctioned,sanctionMode:sanctioned?mode:null,sanctionAmount:sanctionAmount+sanctionUsageAmount,sanctionUsage:highestUsage,sanctionReason:reasons.join("; "),unpaidStreak,missingMeterStreak:missingStreak,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:amount,status:amount>0?"unpaid":"paid",createdAt:now};
-        })():{})
+        })()}:{})
       };
       if(applyAirOpening){row.air.amount+=airOpening;row.air.remaining+=airOpening;row.air.openingArrears=airOpening;row.air.status="unpaid";updates["households/"+id+"/openingAirArrearsRecorded"]=true;}
       if(applyAirOpening){
