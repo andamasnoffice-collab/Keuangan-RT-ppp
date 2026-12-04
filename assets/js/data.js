@@ -210,7 +210,7 @@ async function applyDepositToWaterBill(period,householdId,recordedBy){
     [`transactionsByMonth/${period}/${txRef.key}`]:{id:txRef.key,type:"payment",category:"air",amount:use,householdId,referenceId:paymentRef.key,date:period+"-01",description:"Pelunasan otomatis dari deposit air",recordedBy:recordedBy||null,createdAt:now},
   };
   await writeAndVerify(updates,[`paymentsByMonth/${period}/${paymentRef.key}`,`bills/${period}/${householdId}/air`,`deposits/${householdId}/air`]);
-  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage}));
+  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage,sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
   await retryIdempotent(()=>applyMonthlySummaryDelta(period,"deposit_auto_"+paymentRef.key,{type:"income",category:"air",amount:use,date:period+"-01",description:"Pelunasan tagihan Air dari deposit"}));
   return use;
 }
@@ -396,7 +396,7 @@ export async function createMonthlyBills(period, recordedBy) {
     for(const item of summaryDeltas)await retryIdempotent(()=>applyMonthlySummaryDelta(period,item.id,{type:"income",category:item.category,amount:item.amount,date:period+"-01",description:item.description}));
     for(const [id] of active){
       const row=updates[`bills/${period}/${id}`]||{};
-      for(const cat of ["kas","air","sampah"])if(row[cat])await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,cat,row[cat].remaining));
+      for(const cat of ["kas","air","sampah"])if(row[cat])await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,cat,row[cat].remaining,cat==="air"?{airUsageM3:row.air.usage,sanctionApplied:row.air.sanctionApplied,sanctionReason:row.air.sanctionReason,sanctionAmount:row.air.sanctionAmount}:{}));
     }
     await update(lockRef,{status:"completed",completedAt:Date.now()});
     await refreshPublicSnapshotSafely();
