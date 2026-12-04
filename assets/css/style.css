@@ -830,3 +830,24 @@ th,td{line-height:1.45}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stat .value{font-size:16px;overflow-wrap:anywhere}
 }
+
+
+/* Monthly payment status report */
+.monthly-payment-report .stats{margin:14px 0}
+.monthly-payment-report .table-wrap{margin-top:14px}
+.monthly-payment-report table{min-width:760px}
+.monthly-status{display:inline-flex;padding:4px 7px;border-radius:7px;background:var(--surface-soft);font-size:11px;font-weight:750;white-space:nowrap}
+.monthly-status.is-paid,.monthly-status.is-waived{color:var(--green)}
+.monthly-status.is-unpaid,.monthly-status.is-missing{color:var(--red)}
+.monthly-status.is-partial{color:var(--amber)}
+.monthly-status.is-off{color:var(--muted)}
+.monthly-due{display:block;margin-top:4px;color:var(--muted);font-size:10px;white-space:nowrap}
+@media(max-width:760px){.monthly-payment-report .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.monthly-payment-report .stat .value{font-size:17px}}
+
+
+/* Fixed-category payment correction */
+.payment-correction-panel{margin-top:18px}
+.payment-correction-panel table{min-width:720px}
+.payment-correction-panel td .field{margin:0 0 6px}
+.payment-correction-panel td input{min-width:145px}
+.payment-correction-panel .btn.danger{white-space:nowrap}

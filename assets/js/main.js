@@ -3,6 +3,7 @@ import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/fi
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
 import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261204-totalcash1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
+import { renderMonthlyPaymentReport } from "./monthly-report.js?v=20261204-monthly-payment-report";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
 import { cashFlow, trialBalance, summarizeLedger } from "./accounting.js?v=20261126-mutation1";
@@ -166,7 +167,7 @@ function categoryCard(name,cashBalance,availableBalance){return `<div class="cat
 
 async function render(){
   if(!currentUser){ renderGuestPage(); return; }
-  const names={dashboard:"Dashboard",publicBills:"Daftar Tagihan",payments:"Pembayaran",householdLedger:"Mutasi Warga",households:"Rumah & Warga",deposits:"Deposit Warga",kas:"Kas RT",sampah:"Uang Sampah",air:"Uang Air",waterMeters:"Meteran Air",expenses:"Pengeluaran",transactions:"Semua Transaksi",reports:"Laporan",whatsapp:"WhatsApp Tagihan",settings:"Pengaturan",masterData:"Master Data",openingMigration:"Migrasi Pembukuan",readme:"Readme / Panduan Pengurus"};
+  const names={dashboard:"Dashboard",publicBills:"Daftar Tagihan",payments:"Pembayaran",monthlyReport:"Rekap Pembayaran Bulanan",householdLedger:"Mutasi Warga",households:"Rumah & Warga",deposits:"Deposit Warga",kas:"Kas RT",sampah:"Uang Sampah",air:"Uang Air",waterMeters:"Meteran Air",expenses:"Pengeluaran",transactions:"Semua Transaksi",reports:"Laporan",whatsapp:"WhatsApp Tagihan",settings:"Pengaturan",masterData:"Master Data",openingMigration:"Migrasi Pembukuan",readme:"Readme / Panduan Pengurus"};
   title(names[page]||"Dashboard");
   const c=$("#pageContent");
   c.innerHTML='<div class="panel">Memuat data…</div>';
@@ -177,6 +178,7 @@ async function render(){
     else if(page==="households") renderHouseholds(c);
     else if(page==="householdLedger") await renderHouseholdLedger(c);
     else if(page==="payments") await renderPaymentPage(c,{households,monthKey:monthKey(),money,toast,currentUser});
+    else if(page==="monthlyReport") await renderMonthlyPaymentReport(c);
     else if(page==="deposits") await renderDeposits(c);
     else if(["kas","sampah","air"].includes(page)) await renderCategory(c,page);
     else if(page==="waterMeters") await renderWaterMeters(c);
