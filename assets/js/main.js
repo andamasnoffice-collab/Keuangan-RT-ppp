@@ -248,8 +248,8 @@ async function renderGuestPage(){
 }
 
 async function renderPublicDashboard(c){
-  const [d,announcement]=await Promise.all([getPublicDashboard(),read("public_views/announcement")]);
-  const announcementHtml=announcement?.active&&announcement?.message?'<section class="panel public-announcement"><div class="announcement-heading"><span class="announcement-icon">!</span><div><span class="eyebrow">PENGUMUMAN WARGA</span><h3>'+escapeHtml(announcement.title||"Pengumuman")+'</h3></div></div><div class="announcement-message">'+escapeHtml(announcement.message).replace(/\n/g,"<br>")+'</div><div class="tiny muted">Diperbarui '+(announcement.updatedAt?new Date(announcement.updatedAt).toLocaleString("id-ID"):"-")+'</div></section>':"";
+  const [d,announcement1,announcement2]=await Promise.all([getPublicDashboard(),read("public_views/announcement"),read("public_views/announcement2")]);
+  const announcementHtml=[announcement1,announcement2].filter(a=>a?.active&&a?.message).map((announcement,index)=>'<section class="panel public-announcement"><div class="announcement-heading"><span class="announcement-icon">!</span><div><span class="eyebrow">PENGUMUMAN WARGA '+(index+1)+'</span><h3>'+escapeHtml(announcement.title||"Pengumuman")+'</h3></div></div><div class="announcement-message">'+escapeHtml(announcement.message).replace(/\\n/g,"<br>")+'</div><div class="tiny muted">Diperbarui '+(announcement.updatedAt?new Date(announcement.updatedAt).toLocaleString("id-ID"):"-")+'</div></section>').join("");
   if(!d){
     c.innerHTML=announcementHtml+'<div class="panel"><h3>Dashboard Keuangan Perum Puri Papahan</h3><p class="muted">Ringkasan publik belum dipublikasikan oleh pengurus.</p><p class="tiny muted">Informasi keuangan akan muncul setelah pengurus menerbitkan ringkasan.</p></div>';
     return;
@@ -384,25 +384,36 @@ async function renderDashboard(c){
   const totals=["kas","sampah","air"].map(k=>({...balances?.[k],cashBalance:position[k].cashBalance,availableBalance:position[k].availableBalance}));
   const operating=position.totals.availableBalance,cashOnHand=position.totals.cashBalance;
   const homes=Object.values(households);
-  const announcement=await read("public_views/announcement")||{active:false,title:"",message:""};
-  c.innerHTML=`  <section class="panel announcement-editor" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pengumuman warga</h3><p class="tiny muted">Tulis informasi yang akan dibaca seluruh warga pada Dashboard publik.</p></div><span class="pill">Publik</span></div><label class="field">Judul pengumuman<input id="announcementTitle" maxlength="90" value="${escapeHtml(announcement.title||"")}" placeholder="Contoh: Jadwal kerja bakti"></label><label class="field">Isi pengumuman<textarea id="announcementMessage" rows="4" maxlength="2000" placeholder="Tuliskan informasi untuk warga...">${escapeHtml(announcement.message||"")}</textarea></label><div class="toolbar"><label class="announcement-toggle"><input id="announcementActive" type="checkbox" ${announcement.active?"checked":""}> Tampilkan pengumuman kepada warga</label><button type="button" id="saveAnnouncementBtn" class="btn secondary">Simpan Pengumuman</button></div><p class="tiny muted" id="announcementStatus">${announcement.updatedAt?"Terakhir diperbarui "+new Date(announcement.updatedAt).toLocaleString("id-ID"):"Belum ada pengumuman tersimpan."}</p></section><div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana tersedia",money(operating),"Uang kas/bank setelah dikurangi kewajiban warga")}</div>
+  const announcements=await Promise.all([read("public_views/announcement"),read("public_views/announcement2")]);
+  const announcementDefaults=[{active:false,title:"",message:""},{active:false,title:"",message:""}];
+  const announcementCards=announcements.map((item,index)=>{
+    const a=item||announcementDefaults[index],n=index+1;
+    return `<section class="panel announcement-editor" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pengumuman warga ${n}</h3><p class="tiny muted">Pengumuman ${n} ditampilkan terpisah pada Dashboard publik.</p></div><span class="pill">Publik</span></div><label class="field">Judul pengumuman ${n}<input id="announcementTitle${n}" maxlength="90" value="${escapeHtml(a.title||"")}" placeholder="Contoh: Jadwal kerja bakti"></label><label class="field">Isi pengumuman<textarea id="announcementMessage${n}" rows="3" maxlength="2000" placeholder="Tuliskan informasi untuk warga...">${escapeHtml(a.message||"")}</textarea></label><div class="toolbar"><label class="announcement-toggle"><input id="announcementActive${n}" type="checkbox" ${a.active?"checked":""}> Tampilkan pengumuman kepada warga</label><button type="button" id="saveAnnouncementBtn${n}" class="btn secondary">Simpan Pengumuman ${n}</button></div><p class="tiny muted" id="announcementStatus${n}">${a.updatedAt?"Terakhir diperbarui "+new Date(a.updatedAt).toLocaleString("id-ID"):"Belum ada pengumuman tersimpan."}</p></section>`;
+  }).join("");
+  c.innerHTML=announcementCards+`<div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana tersedia",money(operating),"Uang kas/bank setelah dikurangi kewajiban warga")}</div>
 
   <div class="section-head"><h3>Saldo setiap kategori</h3><span class="pill">Periode ${monthKey()}</span></div>
   <div class="grid category-grid">${categoryCard("Kas RT",totals[0].cashBalance,totals[0].availableBalance)}${categoryCard("Uang Sampah",totals[1].cashBalance,totals[1].availableBalance)}${categoryCard("Uang Air",totals[2].cashBalance,totals[2].availableBalance)}</div>
   <div class="muted-note"><b>Catatan saldo:</b> semua penerimaan, termasuk deposit warga, masuk ke kas/bank. Deposit dan pembayaran di muka tetap dicatat sebagai kewajiban, sehingga tidak dihitung dua kali dan belum termasuk dana yang bebas digunakan. Saat deposit dipakai membayar tagihan Air, saldo kewajiban berkurang tanpa menambah kas untuk kedua kalinya.</div>
 
 `;
-  $("#saveAnnouncementBtn").addEventListener("click",async()=>{
-    const button=$("#saveAnnouncementBtn"),titleText=$("#announcementTitle").value.trim(),message=$("#announcementMessage").value.trim(),active=$("#announcementActive").checked;
-    if(active&&!message){toast("Isi pengumuman terlebih dahulu atau nonaktifkan tampilannya.");return;}
-    button.disabled=true;button.textContent="Menyimpan…";
-    try{
-      await set(ref(db,"public_views/announcement"),{title:titleText||"Pengumuman Warga",message,active,updatedAt:Date.now(),updatedBy:currentUser?.uid||null});
-      $("#announcementStatus").textContent="Berhasil disimpan · "+new Date().toLocaleString("id-ID");
-      toast("Pengumuman berhasil disimpan.");
-    }catch(err){toast("Pengumuman gagal disimpan: "+err.message);}
-    finally{button.disabled=false;button.textContent="Simpan Pengumuman";}
-  });
+  for(let index=1;index<=2;index++){
+    const n=index,path=index===1?"public_views/announcement":"public_views/announcement2";
+    $("#saveAnnouncementBtn"+n).addEventListener("click",async()=>{
+      const button=$("#saveAnnouncementBtn"+n),titleText=$("#announcementTitle"+n).value.trim(),message=$("#announcementMessage"+n).value.trim(),active=$("#announcementActive"+n).checked;
+      if(active&&!message){toast("Isi pengumuman "+n+" terlebih dahulu atau nonaktifkan tampilannya.");return;}
+      button.disabled=true;button.textContent="Menyimpan…";
+      try{
+        const payload={title:titleText||("Pengumuman Warga "+n),message,active,updatedAt:Date.now(),updatedBy:currentUser?.uid||null};
+        await set(ref(db,path),payload);
+        const saved=await read(path);
+        if(!saved||saved.title!==payload.title||saved.message!==payload.message||saved.active!==payload.active||saved.updatedAt!==payload.updatedAt)throw new Error("Data belum terverifikasi tersimpan di Firebase.");
+        $("#announcementStatus"+n).textContent="Tersimpan dan terverifikasi · "+new Date(payload.updatedAt).toLocaleString("id-ID");
+        toast("Pengumuman "+n+" berhasil disimpan ke Firebase.");
+      }catch(err){toast("Pengumuman "+n+" gagal disimpan: "+err.message);}
+      finally{button.disabled=false;button.textContent="Simpan Pengumuman "+n;}
+    });
+  }
   const run=await read(`billing_runs/${monthKey()}`);
   const runBadge=$("#billingRunBadge"),runButton=$("#createMonthlyBillsBtn"),runMessage=$("#billingRunMessage");
   const quickLabel=$("#billingQuickLabel");
