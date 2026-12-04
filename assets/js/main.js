@@ -350,31 +350,22 @@ async function renderPublicBills(c, authenticated){
     const count=Number(detail?.periodCount)||0;
     const periods=Array.isArray(detail?.periods)?detail.periods:[];
     const suffix=periods.length?periods.map(escapeHtml).join(", "):(count+" bulan");
-    const usage=label==="Air"&&Number(detail?.usageM3)>0?`<span class="arrears-usage">${Number(detail.usageM3).toLocaleString("id-ID",{maximumFractionDigits:3})} m³</span>`:"";
-    const sanction=label==="Air"&&detail?.sanctions?.length?`<span style="display:block;color:#a33b12;font-weight:700">Termasuk sanksi Air: ${detail.sanctions.map(x=>escapeHtml(x.period+" · "+x.reason+" · "+money(x.amount))).join("; ")}</span>`:"";
-    return `<div class="arrears-category-row"><div><b>${label}</b><small>${suffix}${usage}${sanction}</small></div><strong>${money(amount)}</strong></div>`;
+    const usage=label==="Air"&&Number(detail?.usageM3)>0?'<span class="arrears-usage">'+Number(detail.usageM3).toLocaleString("id-ID",{maximumFractionDigits:3})+' m³</span>':"";
+    const sanction=label==="Air"&&detail?.sanctions?.length?'<span class="arrears-sanction">Termasuk sanksi Air: '+detail.sanctions.map(x=>escapeHtml(x.period+" · "+x.reason+" · "+money(x.amount))).join("; ")+'</span>':"";
+    return '<div class="arrears-category-row"><div><b>'+label+'</b><small>'+suffix+usage+sanction+'</small></div><strong>'+money(amount)+'</strong></div>';
   };
-  c.innerHTML=`<div class="section-head"><div><h3>Daftar Tunggakan</h3><p class="tiny muted">Rincian kewajiban setiap rumah</p></div><span class="pill">Sampai ${monthKey()}</span></div>
-  <div class="grid stats">
-    ${card("Total tunggakan",money(totals.total),"Akumulasi semua rumah")}
-    ${card("Kas RT",money(totals.kas),"Sisa kewajiban")}
-    ${card("Sampah",money(totals.sampah),"Sisa kewajiban")}
-    ${card("Air",money(totals.air),"Sisa kewajiban")}
-  </div>
-  <div class="muted-note">Rincian menunjukkan sisa tagihan yang belum lunas setelah dikurangi pembayaran. Air menampilkan pemakaian meter (m³) jika data meter periode tersebut tersedia. Nama kepala keluarga dan nomor telepon tidak ditampilkan.</div>
-  <div id="publicBillCards" class="arrears-card-list">
-    ${list.map(x=>{
+  c.innerHTML='<div class="section-head"><div><h3>Daftar Tunggakan</h3><p class="tiny muted">Ringkasan per blok/rumah. Pilih satu baris untuk membuka rincian kewajiban.</p></div><span class="pill">Sampai '+monthKey()+'</span></div>'+
+    '<div class="grid stats">'+card("Total tunggakan",money(totals.total),"Akumulasi semua rumah")+card("Kas RT",money(totals.kas),"Sisa kewajiban")+card("Sampah",money(totals.sampah),"Sisa kewajiban")+card("Air",money(totals.air),"Sisa kewajiban")+'</div>'+
+    '<div class="muted-note">Daftar diringkas per blok/rumah. Klik baris untuk melihat rincian Kas RT, Sampah, Air, periode tunggakan, dan sanksi jika ada. Nama kepala keluarga dan nomor telepon tidak ditampilkan.</div>'+
+    '<div id="publicBillCards" class="arrears-card-list">'+
+    (list.map(x=>{
       const details=x.details||{};
       const lines=categoryLine("Kas RT",details.kas)+categoryLine("Sampah",details.sampah)+categoryLine("Air",details.air);
-      return `<article class="panel arrears-house-card">
-        <div class="arrears-house-head"><div><span class="eyebrow">BLOK / RUMAH</span><h4>${escapeHtml(x.label||"Rumah")}</h4></div><span class="pill">${Number(x.periodCount)||0} bulan tertunggak</span></div>
-        <div class="arrears-category-list">${lines||'<p class="muted tiny">Tidak ada rincian kategori.</p>'}</div>
-        <div class="arrears-total"><span>Total tunggakan</span><strong>${money(x.total||0)}</strong></div>
-      </article>`;
-    }).join("")||'<div class="panel empty">Tidak ada tunggakan sampai bulan berjalan.</div>'}
-  </div>`;
+      const count=Number(x.periodCount)||0;
+      return '<details class="panel arrears-house-card"><summary class="arrears-house-summary"><span class="arrears-house-name"><span class="eyebrow">BLOK / RUMAH</span><b>'+escapeHtml(x.label||"Rumah")+'</b><small>'+count+' bulan tertunggak · Klik untuk rincian</small></span><span class="arrears-summary-total"><strong>'+money(x.total||0)+'</strong><span class="arrears-expand-label">Lihat rincian <span aria-hidden="true">⌄</span></span></span></summary><div class="arrears-expanded"><div class="arrears-category-list">'+(lines||'<p class="muted tiny">Tidak ada rincian kategori.</p>')+'</div><div class="arrears-total"><span>Total tunggakan</span><strong>'+money(x.total||0)+'</strong></div></div></details>';
+    }).join(""))||'<div class="panel empty">Tidak ada tunggakan sampai bulan berjalan.</div>')+
+    '</div>';
 }
-
 function escapeHtml(value){
   return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
