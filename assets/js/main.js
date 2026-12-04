@@ -1,7 +1,7 @@
 import { firebaseConfigured, db } from "./firebase.js";
 import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
-import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill } from "./data.js?v=20261204-two-announcements1";
+import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill } from "./data.js?v=20261204-annual-report-fix1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
@@ -190,7 +190,7 @@ async function render(){
     else if(page==="readme") await renderReadme(c);
   }catch(e){c.innerHTML=`<div class="muted-note">Gagal memuat data: ${e.message}</div>`;}
 }
-async function renderReadme(c){c.innerHTML="<div class=\"panel\">Memuat panduan…</div>";try{const response=await fetch("assets/readme-admin.html?v=20261204-two-announcements1");if(!response.ok)throw new Error("Panduan tidak dapat dimuat.");c.innerHTML=await response.text();}catch(error){c.innerHTML=`<div class="muted-note">${escapeHtml(error.message)}</div>`;}}
+async function renderReadme(c){c.innerHTML="<div class=\"panel\">Memuat panduan…</div>";try{const response=await fetch("assets/readme-admin.html?v=20261204-annual-report-fix1");if(!response.ok)throw new Error("Panduan tidak dapat dimuat.");c.innerHTML=await response.text();}catch(error){c.innerHTML=`<div class="muted-note">${escapeHtml(error.message)}</div>`;}}
 async function renderSettings(c){
   const settings=await getBillingSettings();
   const field=(label,name,value,help)=>`<label class="field">${label}<input name="${name}" type="text" inputmode="numeric" data-rupiah value="${formatRupiahInput(value)}" placeholder="Rp 0" required><small class="muted tiny">${help}</small></label>`;
