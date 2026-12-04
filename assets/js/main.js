@@ -349,7 +349,8 @@ async function renderPublicBills(c, authenticated){
     const periods=Array.isArray(detail?.periods)?detail.periods:[];
     const suffix=periods.length?periods.map(escapeHtml).join(", "):(count+" bulan");
     const usage=label==="Air"&&Number(detail?.usageM3)>0?`<span class="arrears-usage">${Number(detail.usageM3).toLocaleString("id-ID",{maximumFractionDigits:3})} m³</span>`:"";
-    return `<div class="arrears-category-row"><div><b>${label}</b><small>${suffix}${usage}</small></div><strong>${money(amount)}</strong></div>`;
+    const sanction=label==="Air"&&detail?.sanctions?.length?`<span style="display:block;color:#a33b12;font-weight:700">Termasuk sanksi Air: ${detail.sanctions.map(x=>escapeHtml(x.period+" · "+x.reason+" · "+money(x.amount))).join("; ")}</span>`:"";
+    return `<div class="arrears-category-row"><div><b>${label}</b><small>${suffix}${usage}${sanction}</small></div><strong>${money(amount)}</strong></div>`;
   };
   c.innerHTML=`<div class="section-head"><div><h3>Daftar Tunggakan</h3><p class="tiny muted">Rincian kewajiban setiap rumah</p></div><span class="pill">Sampai ${monthKey()}</span></div>
   <div class="grid stats">
