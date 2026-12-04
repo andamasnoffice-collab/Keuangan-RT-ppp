@@ -1121,6 +1121,79 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   return {mode:"period",period:p,ledgerHouseholds:Object.keys(ledgers).filter(id=>!!ledgers[id]?.[p]).length,depositBalancesAdjusted:Object.keys(removedDeposits).length};
 }
 
+
+export async function createSpreadsheetBackupPayload() {
+  if(!db) throw new Error("Firebase belum dikonfigurasi.");
+  const [households,bills,advances,monthly,settings]=await Promise.all([
+    read("households"),read("bills"),read("fixed_advance_payments"),
+    read("financeSummaryByMonth"),read("settings")
+  ]);
+  const homes=Object.entries(households||{}).map(([id,home])=>({id,...home}))
+    .sort((a,b)=>String(a.block||"").localeCompare(String(b.block||""),"id",{numeric:true,sensitivity:"base"}));
+  const periodKeys=[...new Set([
+    ...Object.keys(bills||{}),
+    ...Object.keys(monthly||{}),
+    ...Object.values(advances||{}).flatMap(row=>Object.keys(row||{}))
+  ])].filter(validPeriod).sort();
+  const configuredStart=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:null;
+  const years=[...new Set(periodKeys.map(period=>Number(period.slice(0,4))))];
+  const currentYear=new Date().getFullYear();
+  if(configuredStart)years.push(Number(configuredStart.slice(0,4)));
+  years.push(currentYear);
+  const sortedYears=[...new Set(years)].filter(year=>year>=2000&&year<=currentYear).sort((a,b)=>a-b);
+  const monthNames=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+  const categories=[{key:"kas",label:"Kas RT"},{key:"air",label:"Air"},{key:"sampah",label:"Sampah"}];
+  const sheets=[];
+  for(const year of sortedYears){
+    const periods=Array.from({length:12},(_,index)=>String(year)+"-"+String(index+1).padStart(2,"0"));
+    for(const category of categories){
+      const rows=[
+        [category.label+" · Keuangan Perum Puri Papahan · "+year],
+        ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
+        [""],
+        ["Alamat/Blok","Nama Kepala Keluarga","Alamat",...monthNames,"Jumlah"]
+      ];
+      for(const home of homes){
+        const monthlyValues=periods.map(period=>{
+          const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+          const paid=Math.max(0,Number(bill.paidAmount)||0);
+          const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
+          return Math.max(paid,advancePaid);
+        });
+        rows.push([String(home.block||""),String(home.headName||""),String(home.address||""),...monthlyValues,monthlyValues.reduce((sum,value)=>sum+value,0)]);
+      }
+      rows.push(["","","","TOTAL",...periods.map(period=>homes.reduce((sum,home)=>{
+        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+        const paid=Math.max(0,Number(bill.paidAmount)||0);
+        const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
+        return sum+Math.max(paid,advancePaid);
+      },0)),homes.reduce((sum,home)=>sum+periods.reduce((subtotal,period)=>{
+        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+        return subtotal+Math.max(Math.max(0,Number(bill.paidAmount)||0),Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0));
+      },0),0)]);
+      sheets.push({name:category.label+" "+year,rows});
+    }
+    const summaryRows=[
+      ["Rekap Setiap Bulan · Keuangan Perum Puri Papahan · "+year],
+      ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
+      [""],
+      ["Bulan","Kas RT Masuk","Kas RT Keluar","Air Masuk","Air Keluar","Sampah Masuk","Sampah Keluar","Total Pemasukan","Total Pengeluaran"]
+    ];
+    for(const period of periods){
+      const summary=monthly?.[period]||{};
+      const values=["kas","air","sampah"].flatMap(key=>[
+        Math.max(0,Number(summary?.byCategory?.[key]?.income)||0),
+        Math.max(0,Number(summary?.byCategory?.[key]?.expenses)||0)
+      ]);
+      const income=values[0]+values[2]+values[4],expense=values[1]+values[3]+values[5];
+      summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense]);
+    }
+    summaryRows.push(["TOTAL",...Array.from({length:6},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0)),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[7])||0),0),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[8])||0),0)]);
+    sheets.push({name:"Rekap "+year,rows:summaryRows});
+  }
+  return {format:"keuangan-rt-spreadsheet-backup",formatVersion:1,createdAt:new Date().toISOString(),years:sortedYears,sheets};
+}
+
 export async function createApplicationBackup() {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
   const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
