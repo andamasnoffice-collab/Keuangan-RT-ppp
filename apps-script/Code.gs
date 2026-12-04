@@ -125,7 +125,7 @@ function writeSheets_(spreadsheet, sheets) {
   // Remove stale year tabs only when they belong to this report family.
   spreadsheet.getSheets().forEach(sheet => {
     const name = sheet.getName();
-    if (/^(Kas RT|Air|Sampah) \d{4}$/.test(name) || (/^Rekap Setiap Bulan \d{4}$/.test(name) && !wanted.has(name))) {
+    if ((/^(Kas RT|Air|Sampah) \d{4}$/.test(name) || /^Rekap Setiap Bulan \d{4}$/.test(name)) && !wanted.has(name)) {
       spreadsheet.deleteSheet(sheet);
     }
   });
