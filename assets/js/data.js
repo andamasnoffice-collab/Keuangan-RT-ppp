@@ -320,7 +320,25 @@ export async function createMonthlyBills(period, recordedBy) {
       const row={
         ...(isHouseholdBillingEnabled(h,"kas")?{kas:{amount:kasBillAmount,paidAmount:kasAdvance,remaining:Math.max(0,kasBillAmount-kasAdvance),status:kasBillAmount===0||kasAdvance>=kasBillAmount?"paid":kasAdvance>0?"partial":"unpaid",...(kasAdvance?{advancePaymentId:fixedAdvance.kas.paymentId,advancePaidAt:fixedAdvance.kas.paidAt,rateLocked:kasBillAmount}:{}),createdAt:now}}:{}),
         ...(isHouseholdBillingEnabled(h,"sampah")?{sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now}}:{}),
-        ...(isHouseholdBillingEnabled(h,"air")?{air:{amount:raw.air,adminAmount:raw.air,usage:0,usageAmount:0,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:raw.air,status:raw.air>0?"unpaid":"paid",createdAt:now}}:{})
+        ...(isHouseholdBillingEnabled(h,"air")?{air:(()=>{
+          const policy=settings.waterSanction||{},unpaidLimit=policy.enabled?Math.max(1,Number(policy.unpaidMonths)||3):0,meterLimit=policy.enabled?Math.max(1,Number(policy.missingMeterMonths)||2):0;
+          let unpaidStreak=0,missingStreak=0,cursor=period;
+          while(cursor>goLivePeriod&&(unpaidStreak<unpaidLimit||missingStreak<meterLimit)){
+            cursor=previousMonth(cursor);
+            if(unpaidStreak<unpaidLimit){const due=Number(allArrears?.[id]?.[cursor]?.air??allBills?.[cursor]?.[id]?.air?.remaining??0);if(due>0)unpaidStreak++;else unpaidStreak=unpaidLimit;}
+            if(missingStreak<meterLimit){if(!allWaterReadings?.[cursor]?.[id])missingStreak++;else missingStreak=meterLimit;}
+          }
+          const reasons=[];
+          if(unpaidLimit&&unpaidStreak>=unpaidLimit)reasons.push("Tunggakan air "+unpaidStreak+" bulan berturut-turut");
+          if(meterLimit&&missingStreak>=meterLimit)reasons.push("Tidak mengirim meter "+missingStreak+" bulan berturut-turut");
+          const sanctioned=!!policy.enabled&&reasons.length>0,mode=policy.mode==="fixed_amount"?"fixed_amount":"highest_usage";
+          const historicalUsages=Object.entries(allWaterReadings||{}).filter(([p])=>validPeriod(p)&&p<period).map(([,rows])=>Number(rows?.[id]?.usage)||0);
+          const highestUsage=sanctioned&&mode==="highest_usage"?Math.max(0,...historicalUsages):0;
+          const sanctionAmount=sanctioned&&mode==="fixed_amount"?Math.max(0,Number(policy.fixedAmount)||0):0;
+          const sanctionUsageAmount=sanctioned&&mode==="highest_usage"?Math.round(highestUsage*(Number(settings.waterPerM3)||0)):0;
+          const amount=raw.air+sanctionAmount+sanctionUsageAmount;
+          return {amount,adminAmount:raw.air,usage:0,usageAmount:sanctionUsageAmount,billedUsage:highestUsage,sanctionApplied:sanctioned,sanctionMode:sanctioned?mode:null,sanctionAmount:sanctionAmount+sanctionUsageAmount,sanctionUsage:highestUsage,sanctionReason:reasons.join("; "),unpaidStreak,missingMeterStreak:missingStreak,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:amount,status:amount>0?"unpaid":"paid",createdAt:now};
+        })():{})
       };
       if(applyAirOpening){row.air.amount+=airOpening;row.air.remaining+=airOpening;row.air.openingArrears=airOpening;row.air.status="unpaid";updates["households/"+id+"/openingAirArrearsRecorded"]=true;}
       if(applyAirOpening){
