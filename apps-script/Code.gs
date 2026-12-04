@@ -97,6 +97,7 @@ function writeSheets_(spreadsheet, sheets) {
     if (!sheet) sheet = spreadsheet.insertSheet(name);
     const existingFilter = sheet.getFilter();
     if (existingFilter) existingFilter.remove();
+    sheet.getDataRange().getMergedRanges().forEach(range => range.breakApart());
     sheet.clearContents();
     sheet.clearFormats();
     const rows = item.rows;
