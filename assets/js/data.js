@@ -322,15 +322,15 @@ export async function createMonthlyBills(period, recordedBy) {
         ...(isHouseholdBillingEnabled(h,"sampah")?{sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now}}:{}),
         ...(isHouseholdBillingEnabled(h,"air")?{air:(()=>{
           const policy=settings.waterSanction||{},unpaidLimit=policy.enabled?Math.max(1,Number(policy.unpaidMonths)||3):0,meterLimit=policy.enabled?Math.max(1,Number(policy.missingMeterMonths)||2):0;
-          let unpaidStreak=0,missingStreak=0,cursor=period;
-          while(cursor>goLivePeriod&&(unpaidStreak<unpaidLimit||missingStreak<meterLimit)){
+          let unpaidStreak=0,missingStreak=0,unpaidBroken=false,meterBroken=false,cursor=period;
+          while(cursor>goLivePeriod&&((!unpaidBroken&&unpaidStreak<unpaidLimit)||(!meterBroken&&missingStreak<meterLimit))){
             cursor=previousMonth(cursor);
-            if(unpaidStreak<unpaidLimit){const due=Number(allArrears?.[id]?.[cursor]?.air??allBills?.[cursor]?.[id]?.air?.remaining??0);if(due>0)unpaidStreak++;else unpaidStreak=unpaidLimit;}
-            if(missingStreak<meterLimit){if(!allWaterReadings?.[cursor]?.[id])missingStreak++;else missingStreak=meterLimit;}
+            if(!unpaidBroken&&unpaidStreak<unpaidLimit){const due=Number(allArrears?.[id]?.[cursor]?.air??allBills?.[cursor]?.[id]?.air?.remaining??0);if(due>0)unpaidStreak++;else unpaidBroken=true;}
+            if(!meterBroken&&missingStreak<meterLimit){if(!allWaterReadings?.[cursor]?.[id])missingStreak++;else meterBroken=true;}
           }
           const reasons=[];
-          if(unpaidLimit&&unpaidStreak>=unpaidLimit)reasons.push("Tunggakan air "+unpaidStreak+" bulan berturut-turut");
-          if(meterLimit&&missingStreak>=meterLimit)reasons.push("Tidak mengirim meter "+missingStreak+" bulan berturut-turut");
+          if(unpaidLimit&&!unpaidBroken&&unpaidStreak>=unpaidLimit)reasons.push("Tunggakan air "+unpaidStreak+" bulan berturut-turut");
+          if(meterLimit&&!meterBroken&&missingStreak>=meterLimit)reasons.push("Tidak mengirim meter "+missingStreak+" bulan berturut-turut");
           const sanctioned=!!policy.enabled&&reasons.length>0,mode=policy.mode==="fixed_amount"?"fixed_amount":"highest_usage";
           const historicalUsages=Object.entries(allWaterReadings||{}).filter(([p])=>validPeriod(p)&&p<period).map(([,rows])=>Number(rows?.[id]?.usage)||0);
           const highestUsage=sanctioned&&mode==="highest_usage"?Math.max(0,...historicalUsages):0;
