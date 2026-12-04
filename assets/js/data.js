@@ -1120,3 +1120,22 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   await refreshPublicSnapshotSafely();
   return {mode:"period",period:p,ledgerHouseholds:Object.keys(ledgers).filter(id=>!!ledgers[id]?.[p]).length,depositBalancesAdjusted:Object.keys(removedDeposits).length};
 }
+
+export async function createApplicationBackup() {
+  if(!db) throw new Error("Firebase belum dikonfigurasi.");
+  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
+  const entries=await Promise.all(nodes.map(async path=>[path,await read(path)]));
+  const data=Object.fromEntries(entries);
+  const emptyNodes=nodes.filter(path=>data[path]===null);
+  return {
+    format:"keuangan-perum-puri-papahan-backup",
+    formatVersion:1,
+    createdAt:new Date().toISOString(),
+    projectId:"keuangan-rt-ppp",
+    scope:"application-data",
+    note:"Backup mencakup data operasional Firebase yang dapat dibaca akun pengurus. Akun Firebase Authentication dan konfigurasi Firebase Rules tidak termasuk.",
+    includedNodes:nodes,
+    emptyNodes,
+    data
+  };
+}
