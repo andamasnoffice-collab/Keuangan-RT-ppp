@@ -1124,17 +1124,38 @@ export async function deleteMasterData({mode,period,recordedBy}) {
 
 export async function createSpreadsheetBackupPayload() {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
-  const [households,bills,advances,monthly,settings]=await Promise.all([
+  const [households,bills,advances,monthly,settings,journals]=await Promise.all([
     read("households"),read("bills"),read("fixed_advance_payments"),
-    read("financeSummaryByMonth"),getBillingSettings()
+    read("financeSummaryByMonth"),getBillingSettings(),read("journal_entries")
   ]);
   const homes=Object.entries(households||{}).map(([id,home])=>({id,...home}))
     .sort((a,b)=>String(a.block||"").localeCompare(String(b.block||""),"id",{numeric:true,sensitivity:"base"}));
   const periodKeys=[...new Set([
     ...Object.keys(bills||{}),
     ...Object.keys(monthly||{}),
-    ...Object.values(advances||{}).flatMap(row=>Object.keys(row||{}))
+    ...Object.values(advances||{}).flatMap(row=>Object.keys(row||{})),
+    ...Object.values(journals||{}).map(entry=>entry?.period).filter(validPeriod)
   ])].filter(validPeriod).sort();
+  // Cash position is derived from posted journal lines, not bill totals.
+  // Opening-balance journals establish the starting cash; subsequent
+  // asset.cash.* debit/credit movements change the running cash position.
+  let openingCash=0;
+  const cashMovementByPeriod={};
+  for(const entry of Object.values(journals||{})){
+    const period=entry?.period;
+    if(!validPeriod(period))continue;
+    for(const line of entry?.lines||[]){
+      if(!String(line?.account||"").startsWith("asset.cash."))continue;
+      const movement=(Number(line.debit)||0)-(Number(line.credit)||0);
+      if(!movement)continue;
+      if(entry.sourceType==="opening_balance")openingCash+=movement;
+      else{
+        const bucket=cashMovementByPeriod[period]||(cashMovementByPeriod[period]={inflow:0,outflow:0});
+        if(movement>0)bucket.inflow+=movement;
+        else bucket.outflow+=Math.abs(movement);
+      }
+    }
+  }
   const configuredStart=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:null;
   const years=[...new Set(periodKeys.map(period=>Number(period.slice(0,4))))];
   const currentYear=new Date().getFullYear();
@@ -1175,10 +1196,17 @@ export async function createSpreadsheetBackupPayload() {
     }
     const summaryRows=[
       ["Rekap Setiap Bulan · Keuangan Perum Puri Papahan · "+year],
-      ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
+      ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database · Posisi kas berdasarkan jurnal kas terposting"],
       [""],
-      ["Bulan","Kas RT Masuk","Kas RT Keluar","Air Masuk","Air Keluar","Sampah Masuk","Sampah Keluar","Total Pemasukan","Total Pengeluaran"]
+      ["Bulan","Kas RT Masuk","Kas RT Keluar","Air Masuk","Air Keluar","Sampah Masuk","Sampah Keluar","Total Pemasukan","Total Pengeluaran","Saldo Awal Kas Keseluruhan","Kas Masuk Keseluruhan","Kas Keluar Keseluruhan","Saldo Akhir Kas Keseluruhan"]
     ];
+    const yearStart=String(year)+"-01";
+    let runningCash=openingCash;
+    for(const [priorPeriod,movement] of Object.entries(cashMovementByPeriod).sort(([a],[b])=>a.localeCompare(b))){
+      if(priorPeriod<yearStart)runningCash+=movement.inflow-movement.outflow;
+    }
+    const yearOpeningCash=runningCash;
+    let yearCashIn=0,yearCashOut=0;
     for(const period of periods){
       const summary=monthly?.[period]||{};
       const values=["kas","air","sampah"].flatMap(key=>[
@@ -1186,9 +1214,13 @@ export async function createSpreadsheetBackupPayload() {
         Math.max(0,Number(summary?.byCategory?.[key]?.expenses)||0)
       ]);
       const income=values[0]+values[2]+values[4],expense=values[1]+values[3]+values[5];
-      summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense]);
+      const cashOpening=runningCash,movement=cashMovementByPeriod[period]||{inflow:0,outflow:0};
+      runningCash+=movement.inflow-movement.outflow;
+      yearCashIn+=movement.inflow;yearCashOut+=movement.outflow;
+      summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense,cashOpening,movement.inflow,movement.outflow,runningCash]);
     }
-    summaryRows.push(["TOTAL",...Array.from({length:6},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0)),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[7])||0),0),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[8])||0),0)]);
+    const detailTotals=Array.from({length:8},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0));
+    summaryRows.push(["TOTAL",...detailTotals,yearOpeningCash,yearCashIn,yearCashOut,runningCash]);
     sheets.push({name:"Rekap Setiap Bulan "+year,rows:summaryRows});
   }
   return {format:"keuangan-rt-spreadsheet-backup",formatVersion:1,createdAt:new Date().toISOString(),years:sortedYears,sheets};
