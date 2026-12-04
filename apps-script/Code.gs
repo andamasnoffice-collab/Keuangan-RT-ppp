@@ -156,3 +156,9 @@ function createFilterIfPossible_(sheet) {
     }
   } catch (error) {}
 }
+
+function setupBackupSpreadsheet() {
+  const spreadsheet = getOrCreateSpreadsheet_();
+  Logger.log("Spreadsheet backup siap: " + spreadsheet.getUrl());
+  return spreadsheet.getUrl();
+}
