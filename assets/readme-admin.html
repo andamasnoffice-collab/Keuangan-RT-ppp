@@ -41,6 +41,7 @@
 <ol>
 <li>Buka <a href="https://script.google.com/home" target="_blank" rel="noopener">Google Apps Script</a> menggunakan akun Google pengurus yang akan memiliki file backup.</li>
 <li>Buat project baru, lalu salin seluruh isi file <b>apps-script/Code.gs</b> dari repository aplikasi ke file <b>Code.gs</b> di Apps Script.</li>
+<li>Pilih fungsi <b>setupBackupSpreadsheet</b> lalu klik <b>Run</b> satu kali. Tinjau dan izinkan akses Google Sheets/Drive. Spreadsheet baru akan dibuat di Google Drive pengurus; URL-nya terlihat di Execution log.</li>
 <li>Pilih <b>Deploy → New deployment → Web app</b>. Jalankan sebagai akun pengurus (Execute as: Me) dan atur akses menjadi <b>Anyone</b>. Selesaikan otorisasi Google jika diminta.</li>
 <li>Salin URL Web App yang berakhiran <b>/exec</b>.</li>
 <li>Di aplikasi, buka <b>Master Data → Backup Google Spreadsheet otomatis</b>, tempel URL tersebut, lalu klik <b>Simpan koneksi Spreadsheet</b>.</li>
