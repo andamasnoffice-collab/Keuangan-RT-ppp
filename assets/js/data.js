@@ -178,6 +178,7 @@ export async function getMonthTransactions(period) {
 }
 const validPeriod = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 const nextMonth = value => { const [y,m]=value.split("-").map(Number); const d=new Date(y,m,1); return String(d.getFullYear())+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+const previousMonth = value => { const [y,m]=value.split("-").map(Number); const d=new Date(y,m-2,1); return String(d.getFullYear())+"-"+String(d.getMonth()+1).padStart(2,"0"); };
 const currentPeriodKey = () => { const now=new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`; };
 async function applyDepositToWaterBill(period,householdId,recordedBy){
   const [bill,deposit]=await Promise.all([
@@ -277,8 +278,8 @@ export async function createMonthlyBills(period, recordedBy) {
   }
   let primaryCommitted=false;
   try {
-    const [homes,settings,existing,deposits,balances,advancePayments,allArrears]=await Promise.all([
-      getHouseholds(),getBillingSettings(),getMonthBills(period),read("deposits"),read("category_balances"),read("fixed_advance_payments"),read("arrearsLedger")
+    const [homes,settings,existing,deposits,balances,advancePayments,allArrears,allWaterReadings,allBills]=await Promise.all([
+      getHouseholds(),getBillingSettings(),getMonthBills(period),read("deposits"),read("category_balances"),read("fixed_advance_payments"),read("arrearsLedger"),read("water_readings"),read("bills")
     ]);
     const goLivePeriod=validPeriod(settings.goLivePeriod)?settings.goLivePeriod:period;
     if(period<goLivePeriod) throw new Error("Periode tagihan tidak boleh sebelum titik awal pembukuan "+goLivePeriod+".");
