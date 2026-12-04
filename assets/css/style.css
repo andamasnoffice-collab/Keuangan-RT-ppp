@@ -843,3 +843,11 @@ th,td{line-height:1.45}
 .monthly-status.is-off{color:var(--muted)}
 .monthly-due{display:block;margin-top:4px;color:var(--muted);font-size:10px;white-space:nowrap}
 @media(max-width:760px){.monthly-payment-report .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.monthly-payment-report .stat .value{font-size:17px}}
+
+
+/* Fixed-category payment correction */
+.payment-correction-panel{margin-top:18px}
+.payment-correction-panel table{min-width:720px}
+.payment-correction-panel td .field{margin:0 0 6px}
+.payment-correction-panel td input{min-width:145px}
+.payment-correction-panel .btn.danger{white-space:nowrap}
