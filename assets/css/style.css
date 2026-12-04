@@ -780,3 +780,53 @@ th,td{line-height:1.45}
 .category-billing-options input{width:17px;height:17px;accent-color:var(--green)}
 .house-billing-state{display:block;margin-top:5px;color:var(--muted);font-size:10px;line-height:1.4;white-space:nowrap}
 :root[data-theme="dark"] .category-billing-box{background:var(--surface-soft);border-color:var(--line)}
+
+
+/* Compact expandable arrears rows: desktop and mobile */
+.arrears-card-list{display:grid;grid-template-columns:1fr;gap:9px;margin-top:14px}
+.arrears-house-card{padding:0;overflow:hidden}
+.arrears-house-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 19px;cursor:pointer;min-height:76px}
+.arrears-house-summary::-webkit-details-marker{display:none}
+.arrears-house-summary::marker{content:""}
+.arrears-house-summary:hover{background:color-mix(in srgb,var(--blue) 4%,var(--surface))}
+.arrears-house-name{display:grid;gap:4px;min-width:0}
+.arrears-house-name .eyebrow{font-size:9px}
+.arrears-house-name>b{font:800 17px Manrope;color:var(--text)}
+.arrears-house-name>small{font-size:11px;color:var(--muted)}
+.arrears-summary-total{display:grid;justify-items:end;gap:5px;flex:0 0 auto}
+.arrears-summary-total>strong{font:800 19px Manrope;font-variant-numeric:tabular-nums;color:var(--text)}
+.arrears-expand-label{font-size:11px;color:var(--blue);font-weight:700}
+.arrears-house-card[open] .arrears-expand-label span{display:inline-block;transform:rotate(180deg)}
+.arrears-expanded{padding:0 19px 16px;border-top:1px solid var(--line)}
+.arrears-expanded .arrears-category-list{padding-top:2px}
+.arrears-expanded .arrears-total{border-top:1px solid var(--line);margin-top:5px}
+.arrears-sanction{display:block;color:#a33b12;font-weight:700;margin-top:4px}
+@media(min-width:1100px){
+  .arrears-card-list{max-width:1120px}
+  .arrears-house-summary{padding:17px 22px}
+}
+@media(max-width:760px){
+  .arrears-card-list{grid-template-columns:1fr;gap:8px}
+  .arrears-house-summary{padding:14px;min-height:72px;gap:10px}
+  .arrears-house-name>b{font-size:16px}
+  .arrears-summary-total>strong{font-size:17px}
+  .arrears-expand-label{font-size:10px}
+  .arrears-expanded{padding:0 14px 14px}
+  .arrears-category-row{align-items:flex-start;gap:8px}
+  .arrears-category-row strong{font-size:13px}
+  .arrears-category-row small{line-height:1.5}
+  .content{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  .topbar{gap:8px}
+  .topbar>div:first-child{min-width:0}
+  .topbar h2{overflow-wrap:anywhere}
+  .user-area{min-width:0;gap:6px}
+  .firebase-status{padding:6px 8px;font-size:10px}
+  .theme-toggle{padding:7px 9px}
+}
+@media(max-width:420px){
+  .arrears-house-summary{align-items:flex-start}
+  .arrears-summary-total>strong{font-size:15px}
+  .arrears-expand-label{max-width:90px;text-align:right}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat .value{font-size:16px;overflow-wrap:anywhere}
+}
