@@ -699,7 +699,7 @@ function normalizeWaterImportRows(matrix){
   });
 }
 async function renderWaterMeters(c){
-  const period=monthKey(),settings=await getBillingSettings(),readings=await read(`water_readings/${period}`)||{},run=await read(`billing_runs/${period}`);
+  const period=monthKey(),settings=await getBillingSettings(),readings=await read(`water_readings/${period}`)||{},bills=await getMonthBills(period),run=await read(`billing_runs/${period}`);
   const homes=Object.entries(households).filter(([,h])=>h&&h.status!=="empty"&&h.status!=="inactive"&&h.billingEnabled?.air!==false).sort((a,b)=>compareBlocks(a[1].block,b[1].block));
   const recorded=homes.filter(([id])=>!!readings[id]).length;
   c.innerHTML=`<div class="grid stats">${card("Rumah aktif",homes.length,"Dihuni dan kontrak")}${card("Meter tercatat",recorded,"Periode "+period)}${card("Belum tercatat",homes.length-recorded,"Menunggu pencatatan meter")}</div>
@@ -719,9 +719,9 @@ async function renderWaterMeters(c){
       </form>
     </div>
     ${!run||run.status!=="completed"?'<div class="muted-note">Tagihan bulan ini belum dibuat. Klik Buat Tagihan Bulan Ini di bagian atas Dashboard terlebih dahulu.</div>':homes.map(([id,h])=>{
-      const previous=Number(h.currentWaterMeter??h.initialWaterMeter)||0,saved=readings[id];
+      const previous=Number(h.currentWaterMeter??h.initialWaterMeter)||0,saved=readings[id],bill=bills?.[id]?.air,sanctionNote=bill?.sanctionApplied?`<small class="sanction-note" style="display:block;color:#a33b12;font-weight:700;margin-top:5px">SANKSI AIR · ${escapeHtml(bill.sanctionReason||"Ketentuan sanksi terpenuhi")} · ${bill.sanctionMode==="highest_usage"?"Dasar pemakaian tertinggi "+Number(bill.sanctionUsage||0)+" m³":"Tambahan "+money(bill.sanctionAmount)}</small>`:"";
       return `<div class="water-meter-line" data-house="${escapeHtml(id)}" data-previous="${previous}" data-rate="${Number(settings.waterPerM3)||0}" data-admin="${Number(settings.waterAdmin)||0}">
-  <div class="water-meter-home"><b>${escapeHtml(h.block||"Rumah")}</b><small>Awal: ${previous.toLocaleString("id-ID")} m³</small></div>
+  <div class="water-meter-home"><b>${escapeHtml(h.block||"Rumah")}</b><small>Awal: ${previous.toLocaleString("id-ID")} m³</small>${sanctionNote}</div>
   <div class="water-meter-entry"><input class="meter-current" type="number" min="${Number(saved?.previousMeter??previous)}" step="0.001" inputmode="decimal" value="${saved?Number(saved.currentMeter):""}" placeholder="Angka meter akhir" ${saved?"disabled":""}><small class="meter-preview">${saved?(saved.amountNeedsReview?"Meter tersimpan · nominal perlu dilengkapi":"Tersimpan · "+saved.usage+" m³ · "+money(saved.totalAmount)):"Isi angka meter akhir"}</small></div>
   <div class="water-meter-actions"><button class="btn ${saved?"outline":"primary"} small meter-save" type="button" ${saved?"data-edit-mode":"disabled"}>${saved?"Edit":"Simpan"}</button></div>
 </div>`;}).join("")||'<div class="empty">Belum ada rumah aktif atau kontrak.</div>'}
