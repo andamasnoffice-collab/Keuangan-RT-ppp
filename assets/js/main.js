@@ -363,7 +363,7 @@ async function renderPublicBills(c, authenticated){
       const lines=categoryLine("Kas RT",details.kas)+categoryLine("Sampah",details.sampah)+categoryLine("Air",details.air);
       const count=Number(x.periodCount)||0;
       return '<details class="panel arrears-house-card"><summary class="arrears-house-summary"><span class="arrears-house-name"><span class="eyebrow">BLOK / RUMAH</span><b>'+escapeHtml(x.label||"Rumah")+'</b><small>'+count+' bulan tertunggak · Klik untuk rincian</small></span><span class="arrears-summary-total"><strong>'+money(x.total||0)+'</strong><span class="arrears-expand-label">Lihat rincian <span aria-hidden="true">⌄</span></span></span></summary><div class="arrears-expanded"><div class="arrears-category-list">'+(lines||'<p class="muted tiny">Tidak ada rincian kategori.</p>')+'</div><div class="arrears-total"><span>Total tunggakan</span><strong>'+money(x.total||0)+'</strong></div></div></details>';
-    }).join(""))||'<div class="panel empty">Tidak ada tunggakan sampai bulan berjalan.</div>')+
+    }).join("")||'<div class="panel empty">Tidak ada tunggakan sampai bulan berjalan.</div>')+
     '</div>';
 }
 function escapeHtml(value){
