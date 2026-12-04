@@ -1,7 +1,7 @@
 import { firebaseConfigured, db } from "./firebase.js";
 import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
-import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup } from "./data.js?v=20261204-json-backup1";
+import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261204-sheets-backup1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
@@ -185,7 +185,7 @@ async function render(){
     else if(page==="reports") await renderReports(c);
     else if(page==="whatsapp") await renderWhatsAppPage(c,{households,currentUser,currentProfile,toast});
     else if(page==="settings") await renderSettings(c);
-    else if(page==="masterData") renderMasterData(c);
+    else if(page==="masterData") await renderMasterData(c);
     else if(page==="openingMigration") await renderOpeningMigration(c,households,currentUser?.uid);
     else if(page==="readme") await renderReadme(c);
   }catch(e){c.innerHTML=`<div class="muted-note">Gagal memuat data: ${e.message}</div>`;}
@@ -390,7 +390,7 @@ async function renderDashboard(c){
     const a=item||announcementDefaults[index],n=index+1;
     return `<section class="panel announcement-editor" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pengumuman warga ${n}</h3><p class="tiny muted">Pengumuman ${n} ditampilkan terpisah pada Dashboard publik.</p></div><span class="pill">Publik</span></div><label class="field">Judul pengumuman ${n}<input id="announcementTitle${n}" maxlength="90" value="${escapeHtml(a.title||"")}" placeholder="Contoh: Jadwal kerja bakti"></label><label class="field">Isi pengumuman<textarea id="announcementMessage${n}" rows="3" maxlength="2000" placeholder="Tuliskan informasi untuk warga...">${escapeHtml(a.message||"")}</textarea></label><div class="toolbar"><label class="announcement-toggle"><input id="announcementActive${n}" type="checkbox" ${a.active?"checked":""}> Tampilkan pengumuman kepada warga</label><button type="button" id="saveAnnouncementBtn${n}" class="btn secondary">Simpan Pengumuman ${n}</button></div><p class="tiny muted" id="announcementStatus${n}">${a.updatedAt?"Terakhir diperbarui "+new Date(a.updatedAt).toLocaleString("id-ID"):"Belum ada pengumuman tersimpan."}</p></section>`;
   }).join("");
-  c.innerHTML=announcementCards+`<div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana tersedia",money(operating),"Uang kas/bank setelah dikurangi kewajiban warga")}</div>
+  c.innerHTML=announcementCards+`<div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p><p id="spreadsheetBackupInlineStatus" class="tiny muted">Backup Google Spreadsheet diperbarui bersama ringkasan publik setelah koneksi disiapkan di Master Data.</p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana tersedia",money(operating),"Uang kas/bank setelah dikurangi kewajiban warga")}</div>
 
   <div class="section-head"><h3>Saldo setiap kategori</h3><span class="pill">Periode ${monthKey()}</span></div>
   <div class="grid category-grid">${categoryCard("Kas RT",totals[0].cashBalance,totals[0].availableBalance)}${categoryCard("Uang Sampah",totals[1].cashBalance,totals[1].availableBalance)}${categoryCard("Uang Air",totals[2].cashBalance,totals[2].availableBalance)}</div>
@@ -451,14 +451,25 @@ async function renderDashboard(c){
     }
   });
   $("#publishPublicBtn").addEventListener("click", async ()=>{
-    const button=$("#publishPublicBtn");
+    const button=$("#publishPublicBtn"),status=$("#spreadsheetBackupInlineStatus");
     button.disabled=true;button.textContent="Memperbarui…";
     try{
       const synced=await refreshPublicSnapshotSafely();
-      if(!synced)throw new Error("Snapshot belum berhasil ditulis. Coba ulang setelah koneksi Firebase stabil.");
-      toast("Dashboard, daftar tunggakan, dan arus kas berhasil disinkronkan.");
-    }catch(e){toast("Gagal memperbarui tampilan publik: "+e.message);}
-    finally{button.disabled=false;button.textContent="Perbarui Ringkasan Publik & Arus Kas";}
+      if(!synced)throw new Error("Snapshot Firebase belum berhasil ditulis. Coba ulang setelah koneksi stabil.");
+      const endpoint=String(await read("settings/spreadsheetBackupWebAppUrl")||"").trim();
+      if(!endpoint){
+        status.textContent="Ringkasan Firebase berhasil diperbarui. Backup Spreadsheet belum aktif; atur URL Apps Script pada Master Data.";
+        toast("Ringkasan Firebase diperbarui. Hubungkan Google Spreadsheet melalui Master Data.");
+        return;
+      }
+      status.textContent="Firebase tersinkron. Sedang memperbarui Google Spreadsheet…";
+      const result=await runSpreadsheetBackup(endpoint);
+      status.textContent="Google Spreadsheet berhasil diperbarui · "+new Date(result.updatedAt).toLocaleString("id-ID")+" · "+result.sheetCount+" sheet";
+      toast("Ringkasan Firebase dan Google Spreadsheet berhasil diperbarui.");
+    }catch(e){
+      status.textContent="Pembaruan Spreadsheet gagal: "+e.message;
+      toast("Ringkasan/backup gagal: "+e.message);
+    }finally{button.disabled=false;button.textContent="Perbarui Ringkasan Publik & Arus Kas";}
   });
 }
 function renderHouseholds(c){
@@ -896,8 +907,9 @@ async function renderExpenses(c){
   });
 }
 
-function renderMasterData(c){
-  c.innerHTML=`<section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup seluruh data · JSON</h3><p class="tiny muted">Unduh salinan data aplikasi dari Firebase untuk disimpan sebagai arsip atau pemulihan manual.</p></div><span class="pill success">Baca saja</span></div><div class="toolbar"><button class="btn primary" id="downloadJsonBackupBtn" type="button">Unduh Backup JSON</button><span id="jsonBackupStatus" class="tiny muted">Backup mengambil data terbaru langsung dari Firebase.</span></div><p class="tiny muted" style="margin-top:10px">Mencakup data rumah, tagihan, pembayaran, pengeluaran, deposit, meter air, saldo, jurnal, tunggakan, ringkasan, pengaturan, tampilan publik, dan audit log. Akun login serta Firebase Rules tidak termasuk. File berisi data pribadi warga; simpan di tempat yang aman.</p></section><div class="grid two">
+async function renderMasterData(c){
+  const spreadsheetUrl=String(await read("settings/spreadsheetBackupWebAppUrl")||"");
+  c.innerHTML=`<section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup Google Spreadsheet otomatis</h3><p class="tiny muted">Hubungkan Apps Script satu kali. Spreadsheet baru dibuat otomatis saat sinkronisasi pertama.</p></div><span class="pill">Google Drive</span></div><label class="field">URL Web App Google Apps Script<input id="spreadsheetBackupUrl" type="url" value="${escapeHtml(spreadsheetUrl)}" placeholder="https://script.google.com/macros/s/.../exec"></label><div class="toolbar"><button class="btn secondary" id="saveSpreadsheetBackupUrlBtn" type="button">Simpan koneksi Spreadsheet</button><a class="btn outline" href="https://script.google.com/home" target="_blank" rel="noopener">Buka Google Apps Script</a></div><p id="spreadsheetBackupConfigStatus" class="tiny muted">Setelah tersambung, setiap pembaruan ringkasan juga memperbarui spreadsheet yang sama.</p></section><section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup seluruh data · JSON</h3><p class="tiny muted">Unduh salinan data aplikasi dari Firebase untuk disimpan sebagai arsip atau pemulihan manual.</p></div><span class="pill success">Baca saja</span></div><div class="toolbar"><button class="btn primary" id="downloadJsonBackupBtn" type="button">Unduh Backup JSON</button><span id="jsonBackupStatus" class="tiny muted">Backup mengambil data terbaru langsung dari Firebase.</span></div><p class="tiny muted" style="margin-top:10px">Mencakup data rumah, tagihan, pembayaran, pengeluaran, deposit, meter air, saldo, jurnal, tunggakan, ringkasan, pengaturan, tampilan publik, dan audit log. Akun login serta Firebase Rules tidak termasuk. File berisi data pribadi warga; simpan di tempat yang aman.</p></section><div class="grid two">
     <section class="panel"><h3>Hapus data berdasarkan periode</h3><p class="muted">Menghapus transaksi periode terpilih, mengembalikan mutasi deposit pada periode itu, menghitung ulang saldo kategori dari seluruh mutasi tersisa, memperbarui tunggakan, dan membatalkan rekap tahunan dari tahun tersebut ke atas. Data rumah, tarif, serta transaksi periode lain dipertahankan.</p>
       <label class="field">Pilih periode<input id="masterDeletePeriod" type="month" value="${monthKey()}"></label>
       <button class="btn danger" id="deletePeriodBtn" type="button">Hapus data periode</button>
@@ -909,9 +921,59 @@ function renderMasterData(c){
   </div>
   <div class="muted-note" style="margin-top:16px"><b>Pengaman:</b> setiap penghapusan meminta password akun Firebase yang sedang login, lalu konfirmasi teks khusus. Tindakan tidak dapat dibatalkan. Disarankan ekspor/backup data sebelum menghapus.</div>`;
   $("#downloadJsonBackupBtn").addEventListener("click",downloadApplicationBackup);
+  $("#saveSpreadsheetBackupUrlBtn").addEventListener("click",saveSpreadsheetBackupUrl);
   $("#masterAllCheck").addEventListener("change",e=>$("#deleteAllBtn").disabled=!e.target.checked);
   $("#deletePeriodBtn").addEventListener("click",()=>runMasterDelete("period"));
   $("#deleteAllBtn").addEventListener("click",()=>runMasterDelete("all"));
+}
+
+
+async function saveSpreadsheetBackupUrl(){
+  const input=$("#spreadsheetBackupUrl"),status=$("#spreadsheetBackupConfigStatus");
+  const url=String(input?.value||"").trim();
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(url)){
+    status.textContent="URL tidak valid. Gunakan URL Web App Apps Script yang berakhiran /exec.";
+    return;
+  }
+  const button=$("#saveSpreadsheetBackupUrlBtn");button.disabled=true;button.textContent="Menyimpan…";
+  try{
+    await set(ref(db,"settings/spreadsheetBackupWebAppUrl"),url);
+    const saved=await read("settings/spreadsheetBackupWebAppUrl");
+    if(saved!==url)throw new Error("URL belum terverifikasi tersimpan di Firebase.");
+    status.textContent="Koneksi Apps Script tersimpan di Firebase. Spreadsheet akan dibuat pada sinkronisasi berikutnya.";
+    toast("Koneksi Google Spreadsheet berhasil disimpan.");
+  }catch(error){status.textContent="Gagal menyimpan koneksi: "+error.message;toast("Koneksi gagal disimpan: "+error.message);}
+  finally{button.disabled=false;button.textContent="Simpan koneksi Spreadsheet";}
+}
+
+function submitAppsScriptForm(url,token,requestId,payload){
+  return new Promise((resolve,reject)=>{
+    try{
+      let frame=document.getElementById("spreadsheetBackupFrame");
+      if(!frame){frame=document.createElement("iframe");frame.name="spreadsheetBackupFrame";frame.id="spreadsheetBackupFrame";frame.style.display="none";document.body.appendChild(frame);}
+      const form=document.createElement("form");form.method="POST";form.action=url;form.target=frame.name;form.enctype="application/x-www-form-urlencoded";form.style.display="none";
+      const fields={idToken:token,requestId,payload:JSON.stringify(payload)};
+      for(const [name,value] of Object.entries(fields)){const input=document.createElement("input");input.type="hidden";input.name=name;input.value=value;form.appendChild(input);}
+      document.body.appendChild(form);form.submit();form.remove();resolve(true);
+    }catch(error){reject(error);}
+  });
+}
+
+async function runSpreadsheetBackup(endpoint){
+  if(!currentUser?.getIdToken)throw new Error("Sesi login Firebase tidak tersedia. Login ulang.");
+  const payload=await createSpreadsheetBackupPayload();
+  const token=await currentUser.getIdToken(true);
+  const requestId="sheet_"+Date.now()+"_"+Math.random().toString(36).slice(2,10);
+  await submitAppsScriptForm(endpoint,token,requestId,payload);
+  for(let attempt=0;attempt<60;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    const status=await read("settings/spreadsheetBackupStatus");
+    if(status?.requestId===requestId){
+      if(status.status!=="success")throw new Error(status.error||"Apps Script gagal memperbarui spreadsheet.");
+      return status;
+    }
+  }
+  throw new Error("Belum ada konfirmasi dari Apps Script setelah 90 detik. Periksa deployment dan log Apps Script sebelum mengulangi.");
 }
 
 async function downloadApplicationBackup(){
