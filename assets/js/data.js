@@ -569,6 +569,7 @@ export async function saveBillingSettings(values) {
     waterAdmin: Math.max(0, Number(values.waterAdmin) || 0),
     waterPerM3: Math.max(0, Number(values.waterPerM3) || 0),
     sampahMonthly: Math.max(0, Number(values.sampahMonthly) || 0),
+    waterSanction:{enabled:values.waterSanctionEnabled===true,unpaidMonths:Math.max(1,Math.min(24,Math.floor(Number(values.waterSanctionUnpaidMonths)||3))),missingMeterMonths:Math.max(1,Math.min(24,Math.floor(Number(values.waterSanctionMissingMeterMonths)||2))),mode:values.waterSanctionMode==="fixed_amount"?"fixed_amount":"highest_usage",fixedAmount:Math.max(0,Number(values.waterSanctionFixedAmount)||0)},
     goLivePeriod,
     openingBalances,
     updatedAt: Date.now()
