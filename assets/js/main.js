@@ -1,7 +1,7 @@
 import { firebaseConfigured, db } from "./firebase.js";
 import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
-import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill } from "./data.js?v=20261204-annual-report-fix1";
+import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup } from "./data.js?v=20261204-json-backup1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
@@ -897,7 +897,7 @@ async function renderExpenses(c){
 }
 
 function renderMasterData(c){
-  c.innerHTML=`<div class="grid two">
+  c.innerHTML=`<section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup seluruh data · JSON</h3><p class="tiny muted">Unduh salinan data aplikasi dari Firebase untuk disimpan sebagai arsip atau pemulihan manual.</p></div><span class="pill success">Baca saja</span></div><div class="toolbar"><button class="btn primary" id="downloadJsonBackupBtn" type="button">Unduh Backup JSON</button><span id="jsonBackupStatus" class="tiny muted">Backup mengambil data terbaru langsung dari Firebase.</span></div><p class="tiny muted" style="margin-top:10px">Mencakup data rumah, tagihan, pembayaran, pengeluaran, deposit, meter air, saldo, jurnal, tunggakan, ringkasan, pengaturan, tampilan publik, dan audit log. Akun login serta Firebase Rules tidak termasuk. File berisi data pribadi warga; simpan di tempat yang aman.</p></section><div class="grid two">
     <section class="panel"><h3>Hapus data berdasarkan periode</h3><p class="muted">Menghapus transaksi periode terpilih, mengembalikan mutasi deposit pada periode itu, menghitung ulang saldo kategori dari seluruh mutasi tersisa, memperbarui tunggakan, dan membatalkan rekap tahunan dari tahun tersebut ke atas. Data rumah, tarif, serta transaksi periode lain dipertahankan.</p>
       <label class="field">Pilih periode<input id="masterDeletePeriod" type="month" value="${monthKey()}"></label>
       <button class="btn danger" id="deletePeriodBtn" type="button">Hapus data periode</button>
@@ -908,9 +908,30 @@ function renderMasterData(c){
     </section>
   </div>
   <div class="muted-note" style="margin-top:16px"><b>Pengaman:</b> setiap penghapusan meminta password akun Firebase yang sedang login, lalu konfirmasi teks khusus. Tindakan tidak dapat dibatalkan. Disarankan ekspor/backup data sebelum menghapus.</div>`;
+  $("#downloadJsonBackupBtn").addEventListener("click",downloadApplicationBackup);
   $("#masterAllCheck").addEventListener("change",e=>$("#deleteAllBtn").disabled=!e.target.checked);
   $("#deletePeriodBtn").addEventListener("click",()=>runMasterDelete("period"));
   $("#deleteAllBtn").addEventListener("click",()=>runMasterDelete("all"));
+}
+
+async function downloadApplicationBackup(){
+  const button=$("#downloadJsonBackupBtn"),status=$("#jsonBackupStatus");
+  if(!button||button.disabled)return;
+  button.disabled=true;button.textContent="Mengambil data Firebase…";status.textContent="Membaca data aplikasi langsung dari Firebase. Jangan tutup halaman.";
+  try{
+    const backup=await createApplicationBackup();
+    const json=JSON.stringify(backup,null,2);
+    const blob=new Blob([json],{type:"application/json;charset=utf-8"});
+    const url=URL.createObjectURL(blob),stamp=new Date().toISOString().replace(/[:.]/g,"-");
+    const link=document.createElement("a");link.href=url;link.download="Backup_Keuangan_Puri_Papahan_"+stamp+".json";
+    document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+    const size=(new Blob([json]).size/1024/1024).toFixed(2);
+    status.textContent="Backup dibuat · "+backup.includedNodes.length+" bagian data · "+size+" MB · "+new Date().toLocaleString("id-ID");
+    toast("Backup JSON berhasil disiapkan dari Firebase.");
+  }catch(error){
+    status.textContent="Backup gagal: "+error.message;
+    toast("Backup JSON gagal: "+error.message);
+  }finally{button.disabled=false;button.textContent="Unduh Backup JSON";}
 }
 async function runMasterDelete(mode){
   const period=$("#masterDeletePeriod")?.value||"";
