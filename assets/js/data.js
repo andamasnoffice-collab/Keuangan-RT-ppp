@@ -323,8 +323,9 @@ export async function createMonthlyBills(period, recordedBy) {
         ...(isHouseholdBillingEnabled(h,"sampah")?{sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now}}:{}),
         ...(isHouseholdBillingEnabled(h,"air")?{air:(()=>{
           const policy=settings.waterSanction||{},unpaidLimit=policy.enabled?Math.max(1,Number(policy.unpaidMonths)||3):0,meterLimit=policy.enabled?Math.max(1,Number(policy.missingMeterMonths)||2):0;
+          const sanctionStart=validPeriod(h.billingStartPeriod)&&h.billingStartPeriod>goLivePeriod?h.billingStartPeriod:goLivePeriod;
           let unpaidStreak=0,missingStreak=0,unpaidBroken=false,meterBroken=false,cursor=period;
-          while(cursor>goLivePeriod&&((!unpaidBroken&&unpaidStreak<unpaidLimit)||(!meterBroken&&missingStreak<meterLimit))){
+          while(cursor>sanctionStart&&((!unpaidBroken&&unpaidStreak<unpaidLimit)||(!meterBroken&&missingStreak<meterLimit))){
             cursor=previousMonth(cursor);
             if(!unpaidBroken&&unpaidStreak<unpaidLimit){const due=Number(allArrears?.[id]?.[cursor]?.air??allBills?.[cursor]?.[id]?.air?.remaining??0);if(due>0)unpaidStreak++;else unpaidBroken=true;}
             if(!meterBroken&&missingStreak<meterLimit){if(!allWaterReadings?.[cursor]?.[id])missingStreak++;else meterBroken=true;}
@@ -515,7 +516,7 @@ export async function editWaterReading({period,householdId,currentMeter,recorded
   const updates={};
   updates[`water_readings/${period}/${householdId}`]=reading;
   updates[`households/${householdId}/currentWaterMeter`]=value;
-  updates[`bills/${period}/${householdId}/air`]={...baseBill,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
+  updates[`bills/${period}/${householdId}/air`]={...baseBill,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
   const logRef=push(root("audit_logs"));
   updates[`audit_logs/${logRef.key}`]={type:"water_meter_corrected",period,householdId,previousMeter:previous,oldCurrentMeter:existing.currentMeter,newCurrentMeter:value,usage,totalAmount:total,recordedBy:recordedBy||null,createdAt:timestamp};
   const adjustment=buildInvoiceAdjustmentJournal({id:"water_adjustment_"+period+"_"+householdId+"_"+timestamp,period,date:period+"-01",householdId,category:"air",delta:total-(Number(bill?.amount)||0),createdAt:timestamp});
@@ -587,6 +588,7 @@ export async function saveBillingSettings(values) {
     const hasBilling=Object.keys(billingRuns||{}).length>0||Object.keys(bills||{}).length>0;
     if(hasBilling)throw new Error("Bulan mulai aplikasi tidak dapat diubah setelah tagihan/periode pembukuan terbentuk. Gunakan koreksi saldo awal, bukan menggeser periode.");
   }
+  if(values.waterSanctionEnabled===true&&values.waterSanctionMode==="fixed_amount"&&Math.max(0,Number(values.waterSanctionFixedAmount)||0)<=0)throw new Error("Nominal sanksi tetap harus lebih dari Rp 0.");
   const clean = {
     kasMonthly: Math.max(0, Number(values.kasMonthly) || 0),
     waterAdmin: Math.max(0, Number(values.waterAdmin) || 0),
