@@ -95,6 +95,8 @@ function writeSheets_(spreadsheet, sheets) {
     if (!name || !Array.isArray(item.rows)) throw new Error("Ada sheet dengan nama atau data yang tidak valid.");
     let sheet = spreadsheet.getSheetByName(name);
     if (!sheet) sheet = spreadsheet.insertSheet(name);
+    const existingFilter = sheet.getFilter();
+    if (existingFilter) existingFilter.remove();
     sheet.clearContents();
     sheet.clearFormats();
     const rows = item.rows;
