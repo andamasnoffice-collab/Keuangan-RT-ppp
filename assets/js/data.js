@@ -102,6 +102,7 @@ export async function setHouseholdArrearPeriod(householdId, period, category, am
     ledger[period]=ledger[period]||{};
     ledger[period][category]=value;
     if(category==="air"&&Number.isFinite(Number(details.airUsageM3)))ledger[period].airUsageM3=Math.max(0,Number(details.airUsageM3));
+    if(category==="air"&&details.sanctionApplied){ledger[period].sanctionApplied=true;ledger[period].sanctionReason=String(details.sanctionReason||"Sanksi Air").slice(0,180);ledger[period].sanctionAmount=Math.max(0,Number(details.sanctionAmount)||0);}
     ledger[period].updatedAt=Date.now();
     return ledger;
   },{applyLocally:false});
@@ -779,7 +780,7 @@ export async function publishPublicSnapshot(currentPeriod, households, balances,
             details[cat].amount+=amount;
             details[cat].periodCount++;
             details[cat].periods.push(period);
-            if(cat==="air")details.air.usageM3+=Math.max(0,Number(row?.airUsageM3)||0);
+            if(cat==="air"){details.air.usageM3+=Math.max(0,Number(row?.airUsageM3)||0);if(row?.sanctionApplied){details.air.sanctions=details.air.sanctions||[];details.air.sanctions.push({period,reason:String(row.sanctionReason||"Sanksi Air"),amount:Math.max(0,Number(row.sanctionAmount)||0)});}}
           }
         }
         if(hasDue)totals.periodCount++;
