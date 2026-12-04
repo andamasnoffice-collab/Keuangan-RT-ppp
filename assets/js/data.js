@@ -505,11 +505,12 @@ export async function editWaterReading({period,householdId,currentMeter,recorded
   const usage=Number((value-previous).toFixed(3));
   const rate=Number(existing.rate??settings.waterPerM3)||0;
   const admin=Number(existing.adminAmount??bill?.adminAmount??settings.waterAdmin)||0;
-  const usageAmount=Math.round(usage*rate),total=admin+usageAmount;
+  const billedUsage=Math.max(usage,Number(baseBill.sanctionUsage)||0);
+  const usageAmount=Math.round(billedUsage*rate),fixedSanction=baseBill.sanctionApplied&&baseBill.sanctionMode==="fixed_amount"?Math.max(0,Number(baseBill.sanctionAmount)||0):0,total=admin+usageAmount+fixedSanction;
   const paid=Number(baseBill.paidAmount)||0;
   if(total<paid)throw new Error("Nominal hasil koreksi lebih kecil daripada jumlah yang sudah dibayar. Penyesuaian kelebihan bayar/deposit harus diselesaikan dahulu agar saldo tidak salah.");
   const remaining=Math.max(0,total-paid),timestamp=Date.now();
-  const reading={...existing,period,householdId,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,totalAmount:total,amountNeedsReview:false,recordedBy:recordedBy||null,updatedAt:timestamp};
+  const reading={...existing,period,householdId,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,fixedSanctionAmount:fixedSanction,totalAmount:total,amountNeedsReview:false,recordedBy:recordedBy||null,updatedAt:timestamp};
   const updates={};
   updates[`water_readings/${period}/${householdId}`]=reading;
   updates[`households/${householdId}/currentWaterMeter`]=value;
