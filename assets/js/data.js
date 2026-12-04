@@ -868,7 +868,7 @@ export async function buildAnnualSummary(year, recordedBy=null) {
   const goLive=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:`${y}-01`;
   const yearStart=`${y}-01`,periodStart=goLive>yearStart?goLive:yearStart;
   if(periodStart.slice(0,4)!==String(y))throw new Error("Tahun ini berada sebelum bulan mulai aplikasi.");
-  const currentPeriod=monthKey();
+  const currentPeriod=currentPeriodKey();
   const periodEnd=`${y}-12`<currentPeriod?`${y}-12`:currentPeriod;
   const periods=[];
   for(let p=periodStart;p<=periodEnd;p=nextMonth(p))periods.push(p);
