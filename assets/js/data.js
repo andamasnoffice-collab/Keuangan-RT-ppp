@@ -1126,7 +1126,7 @@ export async function createSpreadsheetBackupPayload() {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
   const [households,bills,advances,monthly,settings]=await Promise.all([
     read("households"),read("bills"),read("fixed_advance_payments"),
-    read("financeSummaryByMonth"),read("settings")
+    read("financeSummaryByMonth"),getBillingSettings()
   ]);
   const homes=Object.entries(households||{}).map(([id,home])=>({id,...home}))
     .sort((a,b)=>String(a.block||"").localeCompare(String(b.block||""),"id",{numeric:true,sensitivity:"base"}));
