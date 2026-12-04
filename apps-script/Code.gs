@@ -116,7 +116,7 @@ function writeSheets_(spreadsheet, sheets) {
     }
     sheet.autoResizeColumns(1, Math.min(width, 20));
     if (width > 8) sheet.setColumnWidths(4, width - 3, 105);
-    sheet.getRange(1, 1, values.length, width).createFilterIfPossible_();
+    createFilterIfPossible_(sheet);
   });
 
   // Remove stale year tabs only when they belong to this report family.
