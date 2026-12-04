@@ -201,6 +201,12 @@ async function renderSettings(c){
         ${field("Iuran sampah per rumah / bulan","sampahMonthly",settings.sampahMonthly,"Iuran sampah tetap setiap bulan.")}
         ${field("Administrasi air per rumah / bulan","waterAdmin",settings.waterAdmin,"Beban administrasi tetap, di luar pemakaian air.")}
         ${field("Tarif pemakaian air per m³","waterPerM3",settings.waterPerM3,"Dikalikan selisih meter akhir dan meter awal.")}
+        <div class="full-row"><h4>Sanksi keterlambatan pembayaran / meter Air</h4><p class="muted tiny">Sanksi diterapkan pada tagihan baru jika salah satu kondisi yang diaktifkan terpenuhi. Tagihan lama tidak diubah.</p></div>
+        <label class="field full-row"><span><input type="checkbox" name="waterSanctionEnabled" ${settings.waterSanction?.enabled?"checked":""}> Aktifkan sanksi Air</span><small class="muted tiny">Jika tidak dicentang, aplikasi tidak menambahkan sanksi baru.</small></label>
+        <label class="field">Sanksi jika tunggakan mencapai (bulan)<input name="waterSanctionUnpaidMonths" type="number" min="1" max="24" value="${Number(settings.waterSanction?.unpaidMonths)||3}" required><small class="muted tiny">Bulan berturut-turut dengan sisa tagihan Air belum lunas.</small></label>
+        <label class="field">Sanksi jika tidak kirim meter (bulan)<input name="waterSanctionMissingMeterMonths" type="number" min="1" max="24" value="${Number(settings.waterSanction?.missingMeterMonths)||2}" required><small class="muted tiny">Bulan berturut-turut tanpa catatan meter.</small></label>
+        <label class="field">Metode sanksi<select name="waterSanctionMode"><option value="highest_usage" ${settings.waterSanction?.mode!=="fixed_amount"?"selected":""}>Pemakaian tertinggi sebelumnya</option><option value="fixed_amount" ${settings.waterSanction?.mode==="fixed_amount"?"selected":""}>Nominal tetap (Rp)</option></select><small class="muted tiny">Pemakaian tertinggi memakai angka m³ terbesar yang pernah tercatat untuk rumah tersebut.</small></label>
+        ${field("Nominal sanksi tetap (Rp)","waterSanctionFixedAmount",settings.waterSanction?.fixedAmount||0,"Digunakan jika metode sanksi adalah nominal tetap.")}
         <div class="full-row"><h4>Titik awal pembukuan digital</h4><p class="muted tiny">Bulan pertama aplikasi mulai menerbitkan tagihan, mencatat penerimaan, dan menyusun laporan.</p></div>
         <label class="field">Bulan mulai aplikasi<input name="goLivePeriod" type="month" value="${settings.goLivePeriod||monthKey()}" required><small class="muted tiny">Menjadi patokan awal pembukuan untuk semua rumah.</small></label>
         <div class="full-row"><h4>Saldo kas/bank awal</h4><p class="muted tiny">Isi seluruh uang nyata yang tersimpan pada tanggal mulai, termasuk deposit Air dan uang muka Kas RT/Sampah. Sistem memisahkan kewajiban tersebut dari dana bebas.</p></div>
@@ -217,7 +223,7 @@ async function renderSettings(c){
   bindRupiahInputs($("#billingSettingsForm"));
   $("#billingSettingsForm").addEventListener("submit",async e=>{
     e.preventDefault(); const f=new FormData(e.currentTarget);
-    const values=Object.fromEntries(["kasMonthly","sampahMonthly","waterAdmin","waterPerM3","openingKas","openingAir","openingSampah"].map(k=>[k,parseRupiah(f.get(k))])); values.goLivePeriod=String(f.get("goLivePeriod")||"");
+    const values=Object.fromEntries(["kasMonthly","sampahMonthly","waterAdmin","waterPerM3","openingKas","openingAir","openingSampah","waterSanctionFixedAmount"].map(k=>[k,parseRupiah(f.get(k))])); values.waterSanctionEnabled=f.get("waterSanctionEnabled")==="on";values.waterSanctionUnpaidMonths=Number(f.get("waterSanctionUnpaidMonths"))||3;values.waterSanctionMissingMeterMonths=Number(f.get("waterSanctionMissingMeterMonths"))||2;values.waterSanctionMode=String(f.get("waterSanctionMode")||"highest_usage"); values.goLivePeriod=String(f.get("goLivePeriod")||"");
     const button=e.currentTarget.querySelector('button[type="submit"]'); button.disabled=true; button.textContent="Menyimpan…";
     try{const saved=await saveBillingSettings(values); $("#settingsSavedAt").textContent=`Tersimpan: ${new Date(saved.updatedAt).toLocaleString("id-ID")}`; toast("Pengaturan tarif berhasil disimpan ke Firebase.");}
     catch(err){toast("Gagal menyimpan: "+err.message);}
