@@ -114,7 +114,8 @@ function writeSheets_(spreadsheet, sheets) {
     if (values.length >= 4) {
       sheet.getRange(4, 1, 1, width).setFontWeight("bold").setBackground("#d9ead3");
       sheet.getRange(4, 1, values.length - 3, width).setVerticalAlignment("middle");
-      if (width > 3) sheet.getRange(5, 4, Math.max(1, values.length - 4), width - 3).setNumberFormat('"Rp" #,##0;[Red]-"Rp" #,##0;–');
+      const firstAmountColumn = name.indexOf("Rekap Setiap Bulan ") === 0 ? 2 : 4;
+      if (width >= firstAmountColumn) sheet.getRange(5, firstAmountColumn, Math.max(1, values.length - 4), width - firstAmountColumn + 1).setNumberFormat('"Rp" #,##0;[Red]-"Rp" #,##0;–');
     }
     sheet.autoResizeColumns(1, Math.min(width, 20));
     if (width > 8) sheet.setColumnWidths(4, width - 3, 105);
