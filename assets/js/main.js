@@ -1,7 +1,7 @@
 import { firebaseConfigured, db } from "./firebase.js";
 import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
-import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill } from "./data.js?v=20261201-category-toggle1";
+import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261204-sheets-backup1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
@@ -15,6 +15,8 @@ const parseRupiah = value => Number(String(value??"").replace(/[^0-9-]/g,"")) ||
 const formatRupiahInput = value => String(value??"").replace(/[^0-9]/g,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
 function bindRupiahInputs(root){root.querySelectorAll("input[data-rupiah]").forEach(input=>{input.value=formatRupiahInput(input.value);input.addEventListener("input",()=>{const before=input.value;input.value=formatRupiahInput(before);try{input.setSelectionRange(input.value.length,input.value.length);}catch{}});});}
 const monthKey = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; };
+const validPeriod = value => typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+const nextMonth = period => { const [year,month]=period.split("-").map(Number); return `${month===12?year+1:year}-${String(month===12?1:month+1).padStart(2,"0")}`; };
 const THEME_KEY="keuangan-rt-theme";
 function applyTheme(theme){
   const chosen=theme==="dark"?"dark":"light";
@@ -160,11 +162,11 @@ observeSession((user,profile)=>{
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2600);}
 function title(s){$("#pageTitle").textContent=s;}
 function card(label,value,sub=""){return `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;}
-function categoryCard(name,cashBalance,availableBalance,deposit,advance){return `<div class="category-card"><h4>${name}</h4><div class="balance">${money(availableBalance)}</div><div class="muted tiny">Dana bebas digunakan</div><div class="metric-row"><span>Uang kas/bank</span><b>${money(cashBalance)}</b></div><div class="metric-row"><span>Deposit warga</span><b>${money(deposit)}</b></div><div class="metric-row"><span>Uang muka belum diterapkan</span><b>${money(advance)}</b></div></div>`;}
+function categoryCard(name,cashBalance,availableBalance){return `<div class="category-card"><h4>${name}</h4><div class="balance">${money(availableBalance)}</div><div class="muted tiny">Dana tersedia</div><div class="metric-row"><span>Uang kas/bank</span><b>${money(cashBalance)}</b></div></div>`;}
 
 async function render(){
   if(!currentUser){ renderGuestPage(); return; }
-  const names={dashboard:"Dashboard",publicBills:"Daftar Tagihan",payments:"Pembayaran",householdLedger:"Mutasi Warga",households:"Rumah & Warga",deposits:"Deposit Warga",kas:"Kas RT",sampah:"Uang Sampah",air:"Uang Air",waterMeters:"Meteran Air",expenses:"Pengeluaran",transactions:"Semua Transaksi",reports:"Laporan",whatsapp:"WhatsApp Tagihan",settings:"Pengaturan",masterData:"Master Data",openingMigration:"Migrasi Pembukuan"};
+  const names={dashboard:"Dashboard",publicBills:"Daftar Tagihan",payments:"Pembayaran",householdLedger:"Mutasi Warga",households:"Rumah & Warga",deposits:"Deposit Warga",kas:"Kas RT",sampah:"Uang Sampah",air:"Uang Air",waterMeters:"Meteran Air",expenses:"Pengeluaran",transactions:"Semua Transaksi",reports:"Laporan",whatsapp:"WhatsApp Tagihan",settings:"Pengaturan",masterData:"Master Data",openingMigration:"Migrasi Pembukuan",readme:"Readme / Panduan Pengurus"};
   title(names[page]||"Dashboard");
   const c=$("#pageContent");
   c.innerHTML='<div class="panel">Memuat data…</div>';
@@ -183,10 +185,12 @@ async function render(){
     else if(page==="reports") await renderReports(c);
     else if(page==="whatsapp") await renderWhatsAppPage(c,{households,currentUser,currentProfile,toast});
     else if(page==="settings") await renderSettings(c);
-    else if(page==="masterData") renderMasterData(c);
+    else if(page==="masterData") await renderMasterData(c);
     else if(page==="openingMigration") await renderOpeningMigration(c,households,currentUser?.uid);
+    else if(page==="readme") await renderReadme(c);
   }catch(e){c.innerHTML=`<div class="muted-note">Gagal memuat data: ${e.message}</div>`;}
 }
+async function renderReadme(c){c.innerHTML="<div class=\"panel\">Memuat panduan…</div>";try{const response=await fetch("assets/readme-admin.html?v=20261204-annual-report-fix1");if(!response.ok)throw new Error("Panduan tidak dapat dimuat.");c.innerHTML=await response.text();}catch(error){c.innerHTML=`<div class="muted-note">${escapeHtml(error.message)}</div>`;}}
 async function renderSettings(c){
   const settings=await getBillingSettings();
   const field=(label,name,value,help)=>`<label class="field">${label}<input name="${name}" type="text" inputmode="numeric" data-rupiah value="${formatRupiahInput(value)}" placeholder="Rp 0" required><small class="muted tiny">${help}</small></label>`;
@@ -199,6 +203,12 @@ async function renderSettings(c){
         ${field("Iuran sampah per rumah / bulan","sampahMonthly",settings.sampahMonthly,"Iuran sampah tetap setiap bulan.")}
         ${field("Administrasi air per rumah / bulan","waterAdmin",settings.waterAdmin,"Beban administrasi tetap, di luar pemakaian air.")}
         ${field("Tarif pemakaian air per m³","waterPerM3",settings.waterPerM3,"Dikalikan selisih meter akhir dan meter awal.")}
+        <div class="full-row"><h4>Sanksi keterlambatan pembayaran / meter Air</h4><p class="muted tiny">Sanksi diterapkan pada tagihan baru jika salah satu kondisi yang diaktifkan terpenuhi. Tagihan lama tidak diubah.</p></div>
+        <label class="field full-row"><span><input type="checkbox" name="waterSanctionEnabled" ${settings.waterSanction?.enabled?"checked":""}> Aktifkan sanksi Air</span><small class="muted tiny">Jika tidak dicentang, aplikasi tidak menambahkan sanksi baru.</small></label>
+        <label class="field">Sanksi jika tunggakan mencapai (bulan)<input name="waterSanctionUnpaidMonths" type="number" min="1" max="24" value="${Number(settings.waterSanction?.unpaidMonths)||3}" required><small class="muted tiny">Bulan berturut-turut dengan sisa tagihan Air belum lunas.</small></label>
+        <label class="field">Sanksi jika tidak kirim meter (bulan)<input name="waterSanctionMissingMeterMonths" type="number" min="1" max="24" value="${Number(settings.waterSanction?.missingMeterMonths)||2}" required><small class="muted tiny">Bulan berturut-turut tanpa catatan meter.</small></label>
+        <label class="field">Metode sanksi<select name="waterSanctionMode"><option value="highest_usage" ${settings.waterSanction?.mode!=="fixed_amount"?"selected":""}>Pemakaian tertinggi sebelumnya</option><option value="fixed_amount" ${settings.waterSanction?.mode==="fixed_amount"?"selected":""}>Nominal tetap (Rp)</option></select><small class="muted tiny">Pemakaian tertinggi memakai angka m³ terbesar yang pernah tercatat untuk rumah tersebut.</small></label>
+        ${field("Nominal sanksi tetap (Rp)","waterSanctionFixedAmount",settings.waterSanction?.fixedAmount||0,"Digunakan jika metode sanksi adalah nominal tetap.")}
         <div class="full-row"><h4>Titik awal pembukuan digital</h4><p class="muted tiny">Bulan pertama aplikasi mulai menerbitkan tagihan, mencatat penerimaan, dan menyusun laporan.</p></div>
         <label class="field">Bulan mulai aplikasi<input name="goLivePeriod" type="month" value="${settings.goLivePeriod||monthKey()}" required><small class="muted tiny">Menjadi patokan awal pembukuan untuk semua rumah.</small></label>
         <div class="full-row"><h4>Saldo kas/bank awal</h4><p class="muted tiny">Isi seluruh uang nyata yang tersimpan pada tanggal mulai, termasuk deposit Air dan uang muka Kas RT/Sampah. Sistem memisahkan kewajiban tersebut dari dana bebas.</p></div>
@@ -215,7 +225,7 @@ async function renderSettings(c){
   bindRupiahInputs($("#billingSettingsForm"));
   $("#billingSettingsForm").addEventListener("submit",async e=>{
     e.preventDefault(); const f=new FormData(e.currentTarget);
-    const values=Object.fromEntries(["kasMonthly","sampahMonthly","waterAdmin","waterPerM3","openingKas","openingAir","openingSampah"].map(k=>[k,parseRupiah(f.get(k))])); values.goLivePeriod=String(f.get("goLivePeriod")||"");
+    const values=Object.fromEntries(["kasMonthly","sampahMonthly","waterAdmin","waterPerM3","openingKas","openingAir","openingSampah","waterSanctionFixedAmount"].map(k=>[k,parseRupiah(f.get(k))])); values.waterSanctionEnabled=f.get("waterSanctionEnabled")==="on";values.waterSanctionUnpaidMonths=Number(f.get("waterSanctionUnpaidMonths"))||3;values.waterSanctionMissingMeterMonths=Number(f.get("waterSanctionMissingMeterMonths"))||2;values.waterSanctionMode=String(f.get("waterSanctionMode")||"highest_usage"); values.goLivePeriod=String(f.get("goLivePeriod")||"");
     const button=e.currentTarget.querySelector('button[type="submit"]'); button.disabled=true; button.textContent="Menyimpan…";
     try{const saved=await saveBillingSettings(values); $("#settingsSavedAt").textContent=`Tersimpan: ${new Date(saved.updatedAt).toLocaleString("id-ID")}`; toast("Pengaturan tarif berhasil disimpan ke Firebase.");}
     catch(err){toast("Gagal menyimpan: "+err.message);}
@@ -238,8 +248,8 @@ async function renderGuestPage(){
 }
 
 async function renderPublicDashboard(c){
-  const [d,announcement]=await Promise.all([getPublicDashboard(),read("public_views/announcement")]);
-  const announcementHtml=announcement?.active&&announcement?.message?'<section class="panel public-announcement"><div class="announcement-heading"><span class="announcement-icon">!</span><div><span class="eyebrow">PENGUMUMAN WARGA</span><h3>'+escapeHtml(announcement.title||"Pengumuman")+'</h3></div></div><div class="announcement-message">'+escapeHtml(announcement.message).replace(/\n/g,"<br>")+'</div><div class="tiny muted">Diperbarui '+(announcement.updatedAt?new Date(announcement.updatedAt).toLocaleString("id-ID"):"-")+'</div></section>':"";
+  const [d,announcement1,announcement2]=await Promise.all([getPublicDashboard(),read("public_views/announcement"),read("public_views/announcement2")]);
+  const announcementHtml=[announcement1,announcement2].filter(a=>a?.active&&a?.message).map((announcement,index)=>'<section class="panel public-announcement"><div class="announcement-heading"><span class="announcement-icon">!</span><div><span class="eyebrow">PENGUMUMAN WARGA '+(index+1)+'</span><h3>'+escapeHtml(announcement.title||"Pengumuman")+'</h3></div></div><div class="announcement-message">'+escapeHtml(announcement.message).replace(/\n/g,"<br>")+'</div><div class="tiny muted">Diperbarui '+(announcement.updatedAt?new Date(announcement.updatedAt).toLocaleString("id-ID"):"-")+'</div></section>').join("");
   if(!d){
     c.innerHTML=announcementHtml+'<div class="panel"><h3>Dashboard Keuangan Perum Puri Papahan</h3><p class="muted">Ringkasan publik belum dipublikasikan oleh pengurus.</p><p class="tiny muted">Informasi keuangan akan muncul setelah pengurus menerbitkan ringkasan.</p></div>';
     return;
@@ -341,7 +351,8 @@ async function renderPublicBills(c, authenticated){
     const periods=Array.isArray(detail?.periods)?detail.periods:[];
     const suffix=periods.length?periods.map(escapeHtml).join(", "):(count+" bulan");
     const usage=label==="Air"&&Number(detail?.usageM3)>0?`<span class="arrears-usage">${Number(detail.usageM3).toLocaleString("id-ID",{maximumFractionDigits:3})} m³</span>`:"";
-    return `<div class="arrears-category-row"><div><b>${label}</b><small>${suffix}${usage}</small></div><strong>${money(amount)}</strong></div>`;
+    const sanction=label==="Air"&&detail?.sanctions?.length?`<span style="display:block;color:#a33b12;font-weight:700">Termasuk sanksi Air: ${detail.sanctions.map(x=>escapeHtml(x.period+" · "+x.reason+" · "+money(x.amount))).join("; ")}</span>`:"";
+    return `<div class="arrears-category-row"><div><b>${label}</b><small>${suffix}${usage}${sanction}</small></div><strong>${money(amount)}</strong></div>`;
   };
   c.innerHTML=`<div class="section-head"><div><h3>Daftar Tunggakan</h3><p class="tiny muted">Rincian kewajiban setiap rumah</p></div><span class="pill">Sampai ${monthKey()}</span></div>
   <div class="grid stats">
@@ -370,28 +381,39 @@ function escapeHtml(value){
 
 async function renderDashboard(c){
   const [balances,position]=await Promise.all([read("category_balances"),getFinancialPosition()]);
-  const totals=["kas","sampah","air"].map(k=>({...balances?.[k],cashBalance:position[k].cashBalance,availableBalance:position[k].availableBalance,deposit:position[k].depositLiability,advance:position[k].advanceLiability}));
-  const operating=position.totals.availableBalance,deposits=position.totals.depositLiability,advances=position.totals.advanceLiability,cashOnHand=position.totals.cashBalance;
+  const totals=["kas","sampah","air"].map(k=>({...balances?.[k],cashBalance:position[k].cashBalance,availableBalance:position[k].availableBalance}));
+  const operating=position.totals.availableBalance,cashOnHand=position.totals.cashBalance;
   const homes=Object.values(households);
-  const announcement=await read("public_views/announcement")||{active:false,title:"",message:""};
-  c.innerHTML=`  <section class="panel announcement-editor" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pengumuman warga</h3><p class="tiny muted">Tulis informasi yang akan dibaca seluruh warga pada Dashboard publik.</p></div><span class="pill">Publik</span></div><label class="field">Judul pengumuman<input id="announcementTitle" maxlength="90" value="${escapeHtml(announcement.title||"")}" placeholder="Contoh: Jadwal kerja bakti"></label><label class="field">Isi pengumuman<textarea id="announcementMessage" rows="4" maxlength="2000" placeholder="Tuliskan informasi untuk warga...">${escapeHtml(announcement.message||"")}</textarea></label><div class="toolbar"><label class="announcement-toggle"><input id="announcementActive" type="checkbox" ${announcement.active?"checked":""}> Tampilkan pengumuman kepada warga</label><button type="button" id="saveAnnouncementBtn" class="btn secondary">Simpan Pengumuman</button></div><p class="tiny muted" id="announcementStatus">${announcement.updatedAt?"Terakhir diperbarui "+new Date(announcement.updatedAt).toLocaleString("id-ID"):"Belum ada pengumuman tersimpan."}</p></section><div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana bebas digunakan",money(operating),"Setelah dikurangi seluruh kewajiban")}${card("Deposit warga",money(deposits),"Kewajiban deposit Air")}${card("Uang muka",money(advances),"Kas RT/Sampah untuk bulan mendatang")}</div>
+  const announcements=await Promise.all([read("public_views/announcement"),read("public_views/announcement2")]);
+  const announcementDefaults=[{active:false,title:"",message:""},{active:false,title:"",message:""}];
+  const announcementCards=announcements.map((item,index)=>{
+    const a=item||announcementDefaults[index],n=index+1;
+    return `<section class="panel announcement-editor" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pengumuman warga ${n}</h3><p class="tiny muted">Pengumuman ${n} ditampilkan terpisah pada Dashboard publik.</p></div><span class="pill">Publik</span></div><label class="field">Judul pengumuman ${n}<input id="announcementTitle${n}" maxlength="90" value="${escapeHtml(a.title||"")}" placeholder="Contoh: Jadwal kerja bakti"></label><label class="field">Isi pengumuman<textarea id="announcementMessage${n}" rows="3" maxlength="2000" placeholder="Tuliskan informasi untuk warga...">${escapeHtml(a.message||"")}</textarea></label><div class="toolbar"><label class="announcement-toggle"><input id="announcementActive${n}" type="checkbox" ${a.active?"checked":""}> Tampilkan pengumuman kepada warga</label><button type="button" id="saveAnnouncementBtn${n}" class="btn secondary">Simpan Pengumuman ${n}</button></div><p class="tiny muted" id="announcementStatus${n}">${a.updatedAt?"Terakhir diperbarui "+new Date(a.updatedAt).toLocaleString("id-ID"):"Belum ada pengumuman tersimpan."}</p></section>`;
+  }).join("");
+  c.innerHTML=announcementCards+`<div id="billingCreationPanel" class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><div><h3>Pembuatan tagihan bulanan</h3><p class="tiny muted">Tagihan dibuat manual oleh pengurus. Satu periode hanya dapat dibuat satu kali.</p></div><span id="billingRunBadge" class="pill">Memeriksa periode…</span></div><div class="toolbar dashboard-billing-actions" style="margin-top:12px"><button type="button" id="createMonthlyBillsBtn" class="btn primary">Buat Tagihan Bulan Ini · ${monthKey()}</button><button type="button" id="publishPublicBtn" class="btn secondary">Perbarui Ringkasan Publik & Arus Kas</button></div><p id="billingRunMessage" class="tiny muted" style="margin-top:8px"></p><p id="spreadsheetBackupInlineStatus" class="tiny muted">Backup Google Spreadsheet diperbarui bersama ringkasan publik setelah koneksi disiapkan di Master Data.</p></div><div class="grid stats">${card("Total rumah",homes.length,"Data rumah terdaftar")}${card("Total anggota",homes.reduce((s,h)=>s+Object.keys(h.members||{}).length,0),"Anggota keluarga")}${card("Uang kas/bank",money(cashOnHand),"Uang nyata yang tercatat")}${card("Dana tersedia",money(operating),"Uang kas/bank setelah dikurangi kewajiban warga")}</div>
 
   <div class="section-head"><h3>Saldo setiap kategori</h3><span class="pill">Periode ${monthKey()}</span></div>
-  <div class="grid category-grid">${categoryCard("Kas RT",totals[0].cashBalance,totals[0].availableBalance,totals[0].deposit,totals[0].advance)}${categoryCard("Uang Sampah",totals[1].cashBalance,totals[1].availableBalance,totals[1].deposit,totals[1].advance)}${categoryCard("Uang Air",totals[2].cashBalance,totals[2].availableBalance,totals[2].deposit,totals[2].advance)}</div>
-  <div class="section-head"><h3>Rekonsiliasi kas</h3></div><div class="muted-note"><b>Rumus sederhana: dana bebas = uang kas/bank − deposit warga − uang muka.</b> Uang kas/bank adalah uang nyata yang sudah diterima. Deposit Air dan pembayaran Kas RT/Sampah untuk bulan mendatang masih menjadi kewajiban, sehingga belum boleh dipakai untuk pengeluaran. Saat kewajiban diterapkan ke tagihan, dana bebas bertambah tanpa menambah uang kas/bank.</div>
+  <div class="grid category-grid">${categoryCard("Kas RT",totals[0].cashBalance,totals[0].availableBalance)}${categoryCard("Uang Sampah",totals[1].cashBalance,totals[1].availableBalance)}${categoryCard("Uang Air",totals[2].cashBalance,totals[2].availableBalance)}</div>
+  <div class="muted-note"><b>Catatan saldo:</b> semua penerimaan, termasuk deposit warga, masuk ke kas/bank. Deposit dan pembayaran di muka tetap dicatat sebagai kewajiban, sehingga tidak dihitung dua kali dan belum termasuk dana yang bebas digunakan. Saat deposit dipakai membayar tagihan Air, saldo kewajiban berkurang tanpa menambah kas untuk kedua kalinya.</div>
 
 `;
-  $("#saveAnnouncementBtn").addEventListener("click",async()=>{
-    const button=$("#saveAnnouncementBtn"),titleText=$("#announcementTitle").value.trim(),message=$("#announcementMessage").value.trim(),active=$("#announcementActive").checked;
-    if(active&&!message){toast("Isi pengumuman terlebih dahulu atau nonaktifkan tampilannya.");return;}
-    button.disabled=true;button.textContent="Menyimpan…";
-    try{
-      await set(ref(db,"public_views/announcement"),{title:titleText||"Pengumuman Warga",message,active,updatedAt:Date.now(),updatedBy:currentUser?.uid||null});
-      $("#announcementStatus").textContent="Berhasil disimpan · "+new Date().toLocaleString("id-ID");
-      toast("Pengumuman berhasil disimpan.");
-    }catch(err){toast("Pengumuman gagal disimpan: "+err.message);}
-    finally{button.disabled=false;button.textContent="Simpan Pengumuman";}
-  });
+  for(let index=1;index<=2;index++){
+    const n=index,path=index===1?"public_views/announcement":"public_views/announcement2";
+    $("#saveAnnouncementBtn"+n).addEventListener("click",async()=>{
+      const button=$("#saveAnnouncementBtn"+n),titleText=$("#announcementTitle"+n).value.trim(),message=$("#announcementMessage"+n).value.trim(),active=$("#announcementActive"+n).checked;
+      if(active&&!message){toast("Isi pengumuman "+n+" terlebih dahulu atau nonaktifkan tampilannya.");return;}
+      button.disabled=true;button.textContent="Menyimpan…";
+      try{
+        const payload={title:titleText||("Pengumuman Warga "+n),message,active,updatedAt:Date.now(),updatedBy:currentUser?.uid||null};
+        await set(ref(db,path),payload);
+        const saved=await read(path);
+        if(!saved||saved.title!==payload.title||saved.message!==payload.message||saved.active!==payload.active||saved.updatedAt!==payload.updatedAt)throw new Error("Data belum terverifikasi tersimpan di Firebase.");
+        $("#announcementStatus"+n).textContent="Tersimpan dan terverifikasi · "+new Date(payload.updatedAt).toLocaleString("id-ID");
+        toast("Pengumuman "+n+" berhasil disimpan ke Firebase.");
+      }catch(err){toast("Pengumuman "+n+" gagal disimpan: "+err.message);}
+      finally{button.disabled=false;button.textContent="Simpan Pengumuman "+n;}
+    });
+  }
   const run=await read(`billing_runs/${monthKey()}`);
   const runBadge=$("#billingRunBadge"),runButton=$("#createMonthlyBillsBtn"),runMessage=$("#billingRunMessage");
   const quickLabel=$("#billingQuickLabel");
@@ -429,14 +451,25 @@ async function renderDashboard(c){
     }
   });
   $("#publishPublicBtn").addEventListener("click", async ()=>{
-    const button=$("#publishPublicBtn");
+    const button=$("#publishPublicBtn"),status=$("#spreadsheetBackupInlineStatus");
     button.disabled=true;button.textContent="Memperbarui…";
     try{
       const synced=await refreshPublicSnapshotSafely();
-      if(!synced)throw new Error("Snapshot belum berhasil ditulis. Coba ulang setelah koneksi Firebase stabil.");
-      toast("Dashboard, daftar tunggakan, dan arus kas berhasil disinkronkan.");
-    }catch(e){toast("Gagal memperbarui tampilan publik: "+e.message);}
-    finally{button.disabled=false;button.textContent="Perbarui Ringkasan Publik & Arus Kas";}
+      if(!synced)throw new Error("Snapshot Firebase belum berhasil ditulis. Coba ulang setelah koneksi stabil.");
+      const endpoint=String(await read("settings/spreadsheetBackupWebAppUrl")||"").trim();
+      if(!endpoint){
+        status.textContent="Ringkasan Firebase berhasil diperbarui. Backup Spreadsheet belum aktif; atur URL Apps Script pada Master Data.";
+        toast("Ringkasan Firebase diperbarui. Hubungkan Google Spreadsheet melalui Master Data.");
+        return;
+      }
+      status.textContent="Firebase tersinkron. Sedang memperbarui Google Spreadsheet…";
+      const result=await runSpreadsheetBackup(endpoint);
+      status.textContent="Google Spreadsheet berhasil diperbarui · "+new Date(result.updatedAt).toLocaleString("id-ID")+" · "+result.sheetCount+" sheet";
+      toast("Ringkasan Firebase dan Google Spreadsheet berhasil diperbarui.");
+    }catch(e){
+      status.textContent="Pembaruan Spreadsheet gagal: "+e.message;
+      toast("Ringkasan/backup gagal: "+e.message);
+    }finally{button.disabled=false;button.textContent="Perbarui Ringkasan Publik & Arus Kas";}
   });
 }
 function renderHouseholds(c){
@@ -691,7 +724,7 @@ function normalizeWaterImportRows(matrix){
   });
 }
 async function renderWaterMeters(c){
-  const period=monthKey(),settings=await getBillingSettings(),readings=await read(`water_readings/${period}`)||{},run=await read(`billing_runs/${period}`);
+  const period=monthKey(),settings=await getBillingSettings(),readings=await read(`water_readings/${period}`)||{},bills=await getMonthBills(period),run=await read(`billing_runs/${period}`);
   const homes=Object.entries(households).filter(([,h])=>h&&h.status!=="empty"&&h.status!=="inactive"&&h.billingEnabled?.air!==false).sort((a,b)=>compareBlocks(a[1].block,b[1].block));
   const recorded=homes.filter(([id])=>!!readings[id]).length;
   c.innerHTML=`<div class="grid stats">${card("Rumah aktif",homes.length,"Dihuni dan kontrak")}${card("Meter tercatat",recorded,"Periode "+period)}${card("Belum tercatat",homes.length-recorded,"Menunggu pencatatan meter")}</div>
@@ -711,9 +744,9 @@ async function renderWaterMeters(c){
       </form>
     </div>
     ${!run||run.status!=="completed"?'<div class="muted-note">Tagihan bulan ini belum dibuat. Klik Buat Tagihan Bulan Ini di bagian atas Dashboard terlebih dahulu.</div>':homes.map(([id,h])=>{
-      const previous=Number(h.currentWaterMeter??h.initialWaterMeter)||0,saved=readings[id];
+      const previous=Number(h.currentWaterMeter??h.initialWaterMeter)||0,saved=readings[id],bill=bills?.[id]?.air,sanctionNote=bill?.sanctionApplied?`<small class="sanction-note" style="display:block;color:#a33b12;font-weight:700;margin-top:5px">SANKSI AIR · ${escapeHtml(bill.sanctionReason||"Ketentuan sanksi terpenuhi")} · ${bill.sanctionMode==="highest_usage"?"Dasar pemakaian tertinggi "+Number(bill.sanctionUsage||0)+" m³":"Tambahan "+money(bill.sanctionAmount)}</small>`:"";
       return `<div class="water-meter-line" data-house="${escapeHtml(id)}" data-previous="${previous}" data-rate="${Number(settings.waterPerM3)||0}" data-admin="${Number(settings.waterAdmin)||0}">
-  <div class="water-meter-home"><b>${escapeHtml(h.block||"Rumah")}</b><small>Awal: ${previous.toLocaleString("id-ID")} m³</small></div>
+  <div class="water-meter-home"><b>${escapeHtml(h.block||"Rumah")}</b><small>Awal: ${previous.toLocaleString("id-ID")} m³</small>${sanctionNote}</div>
   <div class="water-meter-entry"><input class="meter-current" type="number" min="${Number(saved?.previousMeter??previous)}" step="0.001" inputmode="decimal" value="${saved?Number(saved.currentMeter):""}" placeholder="Angka meter akhir" ${saved?"disabled":""}><small class="meter-preview">${saved?(saved.amountNeedsReview?"Meter tersimpan · nominal perlu dilengkapi":"Tersimpan · "+saved.usage+" m³ · "+money(saved.totalAmount)):"Isi angka meter akhir"}</small></div>
   <div class="water-meter-actions"><button class="btn ${saved?"outline":"primary"} small meter-save" type="button" ${saved?"data-edit-mode":"disabled"}>${saved?"Edit":"Simpan"}</button></div>
 </div>`;}).join("")||'<div class="empty">Belum ada rumah aktif atau kontrak.</div>'}
@@ -813,7 +846,7 @@ async function renderExpenses(c){
   c.innerHTML=`<div class="panel expense-entry-panel">
     <div class="section-head" style="margin-top:0"><div><h3>Catat pengeluaran</h3><p class="tiny muted">Isi data pengeluaran. Sistem akan memeriksa dana bebas sebelum menyimpan.</p></div><span class="pill">Pengeluaran</span></div>
     <form id="expenseForm"><div class="form-grid">
-      <label class="field">1. Sumber dana<select name="category" required><option value="kas">Kas RT</option><option value="air">Kas Air</option><option value="sampah">Kas Sampah</option></select></label>
+      <label class="field expense-source-field"><span style="font-size:16px;font-weight:800">1. PILIH SUMBER DANA PENGELUARAN</span><select name="category" class="expense-source-select" required aria-label="Pilih sumber dana pengeluaran" style="display:block;width:100%;min-height:68px;margin-top:10px;padding:14px 18px;border:2px solid #1c6b82;border-radius:12px;background:#fff;color:#123047;font-size:19px;font-weight:800;letter-spacing:.2px"><option value="kas">KAS RT</option><option value="air">DANA AIR</option><option value="sampah">DANA SAMPAH</option></select><small class="muted tiny" style="display:block;margin-top:8px">Pastikan memilih kas yang benar. Saldo dana yang dipilih akan ditampilkan tepat di bawah formulir.</small></label>
       <label class="field">2. Jumlah pengeluaran (Rp)<input name="amount" type="text" inputmode="numeric" data-rupiah placeholder="Contoh: 50.000" required></label>
       <label class="field">3. Tanggal pengeluaran<input name="date" type="date" value="${new Date().toISOString().slice(0,10)}" required></label>
       <label class="field">4. Keterangan<input name="description" maxlength="180" placeholder="Contoh: pembelian perlengkapan kebersihan" required></label>
@@ -874,8 +907,10 @@ async function renderExpenses(c){
   });
 }
 
-function renderMasterData(c){
-  c.innerHTML=`<div class="grid two">
+async function renderMasterData(c){
+  const [spreadsheetUrl,spreadsheetStatus]=await Promise.all([read("settings/spreadsheetBackupWebAppUrl"),read("settings/spreadsheetBackupStatus")]);
+  const spreadsheetLink=spreadsheetStatus?.status==="success"&&spreadsheetStatus?.spreadsheetUrl?`<a href="${escapeHtml(spreadsheetStatus.spreadsheetUrl)}" target="_blank" rel="noopener">Buka Google Spreadsheet backup</a>`:"Belum ada spreadsheet yang berhasil dibuat.";
+  c.innerHTML=`<section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup Google Spreadsheet otomatis</h3><p class="tiny muted">Hubungkan Apps Script satu kali. Spreadsheet baru dibuat otomatis saat sinkronisasi pertama.</p></div><span class="pill">Google Drive</span></div><label class="field">URL Web App Google Apps Script<input id="spreadsheetBackupUrl" type="url" value="${escapeHtml(spreadsheetUrl||"")}" placeholder="https://script.google.com/macros/s/.../exec"></label><div class="toolbar"><button class="btn secondary" id="saveSpreadsheetBackupUrlBtn" type="button">Simpan koneksi Spreadsheet</button><a class="btn outline" href="https://script.google.com/home" target="_blank" rel="noopener">Buka Google Apps Script</a></div><p id="spreadsheetBackupConfigStatus" class="tiny muted">Setelah tersambung, setiap pembaruan ringkasan juga memperbarui spreadsheet yang sama.</p><p class="tiny muted">${spreadsheetLink}</p>${spreadsheetStatus?.updatedAt?`<p class="tiny muted">Backup terakhir: ${new Date(spreadsheetStatus.updatedAt).toLocaleString("id-ID")}</p>`:""}</section><section class="panel" style="margin-bottom:16px"><div class="section-head" style="margin-top:0"><div><h3>Backup seluruh data · JSON</h3><p class="tiny muted">Unduh salinan data aplikasi dari Firebase untuk disimpan sebagai arsip atau pemulihan manual.</p></div><span class="pill success">Baca saja</span></div><div class="toolbar"><button class="btn primary" id="downloadJsonBackupBtn" type="button">Unduh Backup JSON</button><span id="jsonBackupStatus" class="tiny muted">Backup mengambil data terbaru langsung dari Firebase.</span></div><p class="tiny muted" style="margin-top:10px">Mencakup data rumah, tagihan, pembayaran, pengeluaran, deposit, meter air, saldo, jurnal, tunggakan, ringkasan, pengaturan, tampilan publik, dan audit log. Akun login serta Firebase Rules tidak termasuk. File berisi data pribadi warga; simpan di tempat yang aman.</p></section><div class="grid two">
     <section class="panel"><h3>Hapus data berdasarkan periode</h3><p class="muted">Menghapus transaksi periode terpilih, mengembalikan mutasi deposit pada periode itu, menghitung ulang saldo kategori dari seluruh mutasi tersisa, memperbarui tunggakan, dan membatalkan rekap tahunan dari tahun tersebut ke atas. Data rumah, tarif, serta transaksi periode lain dipertahankan.</p>
       <label class="field">Pilih periode<input id="masterDeletePeriod" type="month" value="${monthKey()}"></label>
       <button class="btn danger" id="deletePeriodBtn" type="button">Hapus data periode</button>
@@ -886,9 +921,80 @@ function renderMasterData(c){
     </section>
   </div>
   <div class="muted-note" style="margin-top:16px"><b>Pengaman:</b> setiap penghapusan meminta password akun Firebase yang sedang login, lalu konfirmasi teks khusus. Tindakan tidak dapat dibatalkan. Disarankan ekspor/backup data sebelum menghapus.</div>`;
+  $("#downloadJsonBackupBtn").addEventListener("click",downloadApplicationBackup);
+  $("#saveSpreadsheetBackupUrlBtn").addEventListener("click",saveSpreadsheetBackupUrl);
   $("#masterAllCheck").addEventListener("change",e=>$("#deleteAllBtn").disabled=!e.target.checked);
   $("#deletePeriodBtn").addEventListener("click",()=>runMasterDelete("period"));
   $("#deleteAllBtn").addEventListener("click",()=>runMasterDelete("all"));
+}
+
+
+async function saveSpreadsheetBackupUrl(){
+  const input=$("#spreadsheetBackupUrl"),status=$("#spreadsheetBackupConfigStatus");
+  const url=String(input?.value||"").trim();
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(url)){
+    status.textContent="URL tidak valid. Gunakan URL Web App Apps Script yang berakhiran /exec.";
+    return;
+  }
+  const button=$("#saveSpreadsheetBackupUrlBtn");button.disabled=true;button.textContent="Menyimpan…";
+  try{
+    await set(ref(db,"settings/spreadsheetBackupWebAppUrl"),url);
+    const saved=await read("settings/spreadsheetBackupWebAppUrl");
+    if(saved!==url)throw new Error("URL belum terverifikasi tersimpan di Firebase.");
+    status.textContent="Koneksi Apps Script tersimpan di Firebase. Spreadsheet akan dibuat pada sinkronisasi berikutnya.";
+    toast("Koneksi Google Spreadsheet berhasil disimpan.");
+  }catch(error){status.textContent="Gagal menyimpan koneksi: "+error.message;toast("Koneksi gagal disimpan: "+error.message);}
+  finally{button.disabled=false;button.textContent="Simpan koneksi Spreadsheet";}
+}
+
+function submitAppsScriptForm(url,token,requestId,payload){
+  return new Promise((resolve,reject)=>{
+    try{
+      let frame=document.getElementById("spreadsheetBackupFrame");
+      if(!frame){frame=document.createElement("iframe");frame.name="spreadsheetBackupFrame";frame.id="spreadsheetBackupFrame";frame.style.display="none";document.body.appendChild(frame);}
+      const form=document.createElement("form");form.method="POST";form.action=url;form.target=frame.name;form.enctype="application/x-www-form-urlencoded";form.style.display="none";
+      const fields={idToken:token,requestId,payload:JSON.stringify(payload)};
+      for(const [name,value] of Object.entries(fields)){const input=document.createElement("input");input.type="hidden";input.name=name;input.value=value;form.appendChild(input);}
+      document.body.appendChild(form);form.submit();form.remove();resolve(true);
+    }catch(error){reject(error);}
+  });
+}
+
+async function runSpreadsheetBackup(endpoint){
+  if(!currentUser?.getIdToken)throw new Error("Sesi login Firebase tidak tersedia. Login ulang.");
+  const payload=await createSpreadsheetBackupPayload();
+  const token=await currentUser.getIdToken(true);
+  const requestId="sheet_"+Date.now()+"_"+Math.random().toString(36).slice(2,10);
+  await submitAppsScriptForm(endpoint,token,requestId,payload);
+  for(let attempt=0;attempt<60;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    const status=await read("settings/spreadsheetBackupStatus");
+    if(status?.requestId===requestId){
+      if(status.status!=="success")throw new Error(status.error||"Apps Script gagal memperbarui spreadsheet.");
+      return status;
+    }
+  }
+  throw new Error("Belum ada konfirmasi dari Apps Script setelah 90 detik. Periksa deployment dan log Apps Script sebelum mengulangi.");
+}
+
+async function downloadApplicationBackup(){
+  const button=$("#downloadJsonBackupBtn"),status=$("#jsonBackupStatus");
+  if(!button||button.disabled)return;
+  button.disabled=true;button.textContent="Mengambil data Firebase…";status.textContent="Membaca data aplikasi langsung dari Firebase. Jangan tutup halaman.";
+  try{
+    const backup=await createApplicationBackup();
+    const json=JSON.stringify(backup,null,2);
+    const blob=new Blob([json],{type:"application/json;charset=utf-8"});
+    const url=URL.createObjectURL(blob),stamp=new Date().toISOString().replace(/[:.]/g,"-");
+    const link=document.createElement("a");link.href=url;link.download="Backup_Keuangan_Puri_Papahan_"+stamp+".json";
+    document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+    const size=(new Blob([json]).size/1024/1024).toFixed(2);
+    status.textContent="Backup dibuat · "+backup.includedNodes.length+" bagian data · "+size+" MB · "+new Date().toLocaleString("id-ID");
+    toast("Backup JSON berhasil disiapkan dari Firebase.");
+  }catch(error){
+    status.textContent="Backup gagal: "+error.message;
+    toast("Backup JSON gagal: "+error.message);
+  }finally{button.disabled=false;button.textContent="Unduh Backup JSON";}
 }
 async function runMasterDelete(mode){
   const period=$("#masterDeletePeriod")?.value||"";

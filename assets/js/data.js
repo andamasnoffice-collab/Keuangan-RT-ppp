@@ -102,6 +102,7 @@ export async function setHouseholdArrearPeriod(householdId, period, category, am
     ledger[period]=ledger[period]||{};
     ledger[period][category]=value;
     if(category==="air"&&Number.isFinite(Number(details.airUsageM3)))ledger[period].airUsageM3=Math.max(0,Number(details.airUsageM3));
+    if(category==="air"&&details.sanctionApplied){ledger[period].sanctionApplied=true;ledger[period].sanctionReason=String(details.sanctionReason||"Sanksi Air").slice(0,180);ledger[period].sanctionAmount=Math.max(0,Number(details.sanctionAmount)||0);}
     ledger[period].updatedAt=Date.now();
     return ledger;
   },{applyLocally:false});
@@ -178,6 +179,7 @@ export async function getMonthTransactions(period) {
 }
 const validPeriod = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 const nextMonth = value => { const [y,m]=value.split("-").map(Number); const d=new Date(y,m,1); return String(d.getFullYear())+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+const previousMonth = value => { const [y,m]=value.split("-").map(Number); const d=new Date(y,m-2,1); return String(d.getFullYear())+"-"+String(d.getMonth()+1).padStart(2,"0"); };
 const currentPeriodKey = () => { const now=new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`; };
 async function applyDepositToWaterBill(period,householdId,recordedBy){
   const [bill,deposit]=await Promise.all([
@@ -208,7 +210,7 @@ async function applyDepositToWaterBill(period,householdId,recordedBy){
     [`transactionsByMonth/${period}/${txRef.key}`]:{id:txRef.key,type:"payment",category:"air",amount:use,householdId,referenceId:paymentRef.key,date:period+"-01",description:"Pelunasan otomatis dari deposit air",recordedBy:recordedBy||null,createdAt:now},
   };
   await writeAndVerify(updates,[`paymentsByMonth/${period}/${paymentRef.key}`,`bills/${period}/${householdId}/air`,`deposits/${householdId}/air`]);
-  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage}));
+  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage,sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
   await retryIdempotent(()=>applyMonthlySummaryDelta(period,"deposit_auto_"+paymentRef.key,{type:"income",category:"air",amount:use,date:period+"-01",description:"Pelunasan tagihan Air dari deposit"}));
   return use;
 }
@@ -277,8 +279,8 @@ export async function createMonthlyBills(period, recordedBy) {
   }
   let primaryCommitted=false;
   try {
-    const [homes,settings,existing,deposits,balances,advancePayments,allArrears]=await Promise.all([
-      getHouseholds(),getBillingSettings(),getMonthBills(period),read("deposits"),read("category_balances"),read("fixed_advance_payments"),read("arrearsLedger")
+    const [homes,settings,existing,deposits,balances,advancePayments,allArrears,allWaterReadings,allBills]=await Promise.all([
+      getHouseholds(),getBillingSettings(),getMonthBills(period),read("deposits"),read("category_balances"),read("fixed_advance_payments"),read("arrearsLedger"),read("water_readings"),read("bills")
     ]);
     const goLivePeriod=validPeriod(settings.goLivePeriod)?settings.goLivePeriod:period;
     if(period<goLivePeriod) throw new Error("Periode tagihan tidak boleh sebelum titik awal pembukuan "+goLivePeriod+".");
@@ -319,7 +321,26 @@ export async function createMonthlyBills(period, recordedBy) {
       const row={
         ...(isHouseholdBillingEnabled(h,"kas")?{kas:{amount:kasBillAmount,paidAmount:kasAdvance,remaining:Math.max(0,kasBillAmount-kasAdvance),status:kasBillAmount===0||kasAdvance>=kasBillAmount?"paid":kasAdvance>0?"partial":"unpaid",...(kasAdvance?{advancePaymentId:fixedAdvance.kas.paymentId,advancePaidAt:fixedAdvance.kas.paidAt,rateLocked:kasBillAmount}:{}),createdAt:now}}:{}),
         ...(isHouseholdBillingEnabled(h,"sampah")?{sampah:{amount:sampahBillAmount,paidAmount:sampahAdvance,remaining:Math.max(0,sampahBillAmount-sampahAdvance),status:sampahBillAmount===0||sampahAdvance>=sampahBillAmount?"paid":sampahAdvance>0?"partial":"unpaid",...(sampahAdvance?{advancePaymentId:fixedAdvance.sampah.paymentId,advancePaidAt:fixedAdvance.sampah.paidAt,rateLocked:sampahBillAmount}:{}),createdAt:now}}:{}),
-        ...(isHouseholdBillingEnabled(h,"air")?{air:{amount:raw.air,adminAmount:raw.air,usage:0,usageAmount:0,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:raw.air,status:raw.air>0?"unpaid":"paid",createdAt:now}}:{})
+        ...(isHouseholdBillingEnabled(h,"air")?{air:(()=>{
+          const policy=settings.waterSanction||{},unpaidLimit=policy.enabled?Math.max(1,Number(policy.unpaidMonths)||3):0,meterLimit=policy.enabled?Math.max(1,Number(policy.missingMeterMonths)||2):0;
+          const sanctionStart=validPeriod(h.billingStartPeriod)&&h.billingStartPeriod>goLivePeriod?h.billingStartPeriod:goLivePeriod;
+          let unpaidStreak=0,missingStreak=0,unpaidBroken=false,meterBroken=false,cursor=period;
+          while(cursor>sanctionStart&&((!unpaidBroken&&unpaidStreak<unpaidLimit)||(!meterBroken&&missingStreak<meterLimit))){
+            cursor=previousMonth(cursor);
+            if(!unpaidBroken&&unpaidStreak<unpaidLimit){const due=Number(allArrears?.[id]?.[cursor]?.air??allBills?.[cursor]?.[id]?.air?.remaining??0);if(due>0)unpaidStreak++;else unpaidBroken=true;}
+            if(!meterBroken&&missingStreak<meterLimit){if(!allWaterReadings?.[cursor]?.[id])missingStreak++;else meterBroken=true;}
+          }
+          const reasons=[];
+          if(unpaidLimit&&!unpaidBroken&&unpaidStreak>=unpaidLimit)reasons.push("Tunggakan air "+unpaidStreak+" bulan berturut-turut");
+          if(meterLimit&&!meterBroken&&missingStreak>=meterLimit)reasons.push("Tidak mengirim meter "+missingStreak+" bulan berturut-turut");
+          const sanctioned=!!policy.enabled&&reasons.length>0,mode=policy.mode==="fixed_amount"?"fixed_amount":"highest_usage";
+          const historicalUsages=Object.entries(allWaterReadings||{}).filter(([p])=>validPeriod(p)&&p<period).map(([,rows])=>Number(rows?.[id]?.usage)||0);
+          const highestUsage=sanctioned&&mode==="highest_usage"?Math.max(0,...historicalUsages):0;
+          const sanctionAmount=sanctioned&&mode==="fixed_amount"?Math.max(0,Number(policy.fixedAmount)||0):0;
+          const sanctionUsageAmount=sanctioned&&mode==="highest_usage"?Math.round(highestUsage*(Number(settings.waterPerM3)||0)):0;
+          const amount=raw.air+sanctionAmount+sanctionUsageAmount;
+          return {amount,adminAmount:raw.air,usage:0,usageAmount:sanctionUsageAmount,billedUsage:highestUsage,sanctionApplied:sanctioned,sanctionMode:sanctioned?mode:null,sanctionAmount:sanctionAmount+sanctionUsageAmount,sanctionUsage:highestUsage,sanctionReason:reasons.join("; "),unpaidStreak,missingMeterStreak:missingStreak,previousMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,currentMeter:Number(h.currentWaterMeter??h.initialWaterMeter)||0,paidAmount:0,remaining:amount,status:amount>0?"unpaid":"paid",createdAt:now};
+        })()}:{})
       };
       if(applyAirOpening){row.air.amount+=airOpening;row.air.remaining+=airOpening;row.air.openingArrears=airOpening;row.air.status="unpaid";updates["households/"+id+"/openingAirArrearsRecorded"]=true;}
       if(applyAirOpening){
@@ -376,7 +397,7 @@ export async function createMonthlyBills(period, recordedBy) {
     for(const item of summaryDeltas)await retryIdempotent(()=>applyMonthlySummaryDelta(period,item.id,{type:"income",category:item.category,amount:item.amount,date:period+"-01",description:item.description}));
     for(const [id] of active){
       const row=updates[`bills/${period}/${id}`]||{};
-      for(const cat of ["kas","air","sampah"])if(row[cat])await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,cat,row[cat].remaining));
+      for(const cat of ["kas","air","sampah"])if(row[cat])await retryIdempotent(()=>setHouseholdArrearPeriod(id,period,cat,row[cat].remaining,cat==="air"?{airUsageM3:row.air.usage,sanctionApplied:row.air.sanctionApplied,sanctionReason:row.air.sanctionReason,sanctionAmount:row.air.sanctionAmount}:{}));
     }
     await update(lockRef,{status:"completed",completedAt:Date.now()});
     await refreshPublicSnapshotSafely();
@@ -486,15 +507,16 @@ export async function editWaterReading({period,householdId,currentMeter,recorded
   const usage=Number((value-previous).toFixed(3));
   const rate=Number(existing.rate??settings.waterPerM3)||0;
   const admin=Number(existing.adminAmount??bill?.adminAmount??settings.waterAdmin)||0;
-  const usageAmount=Math.round(usage*rate),total=admin+usageAmount;
+  const billedUsage=Math.max(usage,Number(baseBill.sanctionUsage)||0);
+  const usageAmount=Math.round(billedUsage*rate),fixedSanction=baseBill.sanctionApplied&&baseBill.sanctionMode==="fixed_amount"?Math.max(0,Number(baseBill.sanctionAmount)||0):0,total=admin+usageAmount+fixedSanction;
   const paid=Number(baseBill.paidAmount)||0;
   if(total<paid)throw new Error("Nominal hasil koreksi lebih kecil daripada jumlah yang sudah dibayar. Penyesuaian kelebihan bayar/deposit harus diselesaikan dahulu agar saldo tidak salah.");
   const remaining=Math.max(0,total-paid),timestamp=Date.now();
-  const reading={...existing,period,householdId,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,totalAmount:total,amountNeedsReview:false,recordedBy:recordedBy||null,updatedAt:timestamp};
+  const reading={...existing,period,householdId,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,fixedSanctionAmount:fixedSanction,totalAmount:total,amountNeedsReview:false,recordedBy:recordedBy||null,updatedAt:timestamp};
   const updates={};
   updates[`water_readings/${period}/${householdId}`]=reading;
   updates[`households/${householdId}/currentWaterMeter`]=value;
-  updates[`bills/${period}/${householdId}/air`]={...baseBill,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
+  updates[`bills/${period}/${householdId}/air`]={...baseBill,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
   const logRef=push(root("audit_logs"));
   updates[`audit_logs/${logRef.key}`]={type:"water_meter_corrected",period,householdId,previousMeter:previous,oldCurrentMeter:existing.currentMeter,newCurrentMeter:value,usage,totalAmount:total,recordedBy:recordedBy||null,createdAt:timestamp};
   const adjustment=buildInvoiceAdjustmentJournal({id:"water_adjustment_"+period+"_"+householdId+"_"+timestamp,period,date:period+"-01",householdId,category:"air",delta:total-(Number(bill?.amount)||0),createdAt:timestamp});
@@ -523,16 +545,18 @@ export async function saveWaterReading({period,householdId,currentMeter,recorded
   const usage=Number((value-previous).toFixed(3));
   const rate=Number(settings.waterPerM3)||0;
   const admin=Number(bill.adminAmount??settings.waterAdmin)||0;
-  const usageAmount=Math.round(usage*rate);
-  const total=admin+usageAmount;
+  const billedUsage=Math.max(usage,Number(bill.sanctionUsage)||0);
+  const usageAmount=Math.round(billedUsage*rate);
+  const fixedSanction=bill.sanctionApplied&&bill.sanctionMode==="fixed_amount"?Math.max(0,Number(bill.sanctionAmount)||0):0;
+  const total=admin+usageAmount+fixedSanction;
   const paid=Number(bill.paidAmount)||0;
   const remaining=Math.max(0,total-paid);
   const timestamp=Date.now();
-  const reading={period,householdId,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,totalAmount:total,recordedBy:recordedBy||null,createdAt:timestamp};
+  const reading={period,householdId,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,fixedSanctionAmount:fixedSanction,totalAmount:total,sanctionApplied:!!bill.sanctionApplied,sanctionMode:bill.sanctionMode||null,sanctionReason:bill.sanctionReason||"",sanctionAmount:Math.max(0,Number(bill.sanctionAmount)||0),recordedBy:recordedBy||null,createdAt:timestamp};
   const updates={};
   updates[`water_readings/${period}/${householdId}`]=reading;
   updates[`households/${householdId}/currentWaterMeter`]=value;
-  updates[`bills/${period}/${householdId}/air`]={...bill,previousMeter:previous,currentMeter:value,usage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
+  updates[`bills/${period}/${householdId}/air`]={...bill,previousMeter:previous,currentMeter:value,usage,billedUsage,rate,adminAmount:admin,usageAmount,amount:total,remaining,paidAmount:paid,status:remaining===0?"paid":paid>0?"partial":"unpaid",meterRecordedAt:timestamp};
   const logRef=push(root("audit_logs"));
   updates[`audit_logs/${logRef.key}`]={type:"water_meter_recorded",period,householdId,previousMeter:previous,currentMeter:value,usage,totalAmount:total,recordedBy:recordedBy||null,createdAt:timestamp};
   const adjustment=buildInvoiceAdjustmentJournal({id:"water_adjustment_"+period+"_"+householdId+"_"+timestamp,period,date:period+"-01",householdId,category:"air",delta:total-(Number(bill.amount)||0),createdAt:timestamp});
@@ -545,7 +569,8 @@ export async function saveWaterReading({period,householdId,currentMeter,recorded
 }
 
 export async function getBillingSettings() {
-  return await read("settings/billingRates") || { kasMonthly: 0, waterAdmin: 0, waterPerM3: 0, sampahMonthly: 0, goLivePeriod: new Date().toISOString().slice(0,7), updatedAt: null };
+  const saved=await read("settings/billingRates") || {};
+  return {kasMonthly:0,waterAdmin:0,waterPerM3:0,sampahMonthly:0,goLivePeriod:new Date().toISOString().slice(0,7),...saved,waterSanction:{enabled:false,unpaidMonths:3,missingMeterMonths:2,mode:"highest_usage",fixedAmount:0,...(saved.waterSanction||{})}};
 }
 export async function saveBillingSettings(values) {
   if (!db) throw new Error("Firebase belum dikonfigurasi.");
@@ -563,11 +588,13 @@ export async function saveBillingSettings(values) {
     const hasBilling=Object.keys(billingRuns||{}).length>0||Object.keys(bills||{}).length>0;
     if(hasBilling)throw new Error("Bulan mulai aplikasi tidak dapat diubah setelah tagihan/periode pembukuan terbentuk. Gunakan koreksi saldo awal, bukan menggeser periode.");
   }
+  if(values.waterSanctionEnabled===true&&values.waterSanctionMode==="fixed_amount"&&Math.max(0,Number(values.waterSanctionFixedAmount)||0)<=0)throw new Error("Nominal sanksi tetap harus lebih dari Rp 0.");
   const clean = {
     kasMonthly: Math.max(0, Number(values.kasMonthly) || 0),
     waterAdmin: Math.max(0, Number(values.waterAdmin) || 0),
     waterPerM3: Math.max(0, Number(values.waterPerM3) || 0),
     sampahMonthly: Math.max(0, Number(values.sampahMonthly) || 0),
+    waterSanction:{enabled:values.waterSanctionEnabled===true,unpaidMonths:Math.max(1,Math.min(24,Math.floor(Number(values.waterSanctionUnpaidMonths)||3))),missingMeterMonths:Math.max(1,Math.min(24,Math.floor(Number(values.waterSanctionMissingMeterMonths)||2))),mode:values.waterSanctionMode==="fixed_amount"?"fixed_amount":"highest_usage",fixedAmount:Math.max(0,Number(values.waterSanctionFixedAmount)||0)},
     goLivePeriod,
     openingBalances,
     updatedAt: Date.now()
@@ -755,7 +782,7 @@ export async function publishPublicSnapshot(currentPeriod, households, balances,
             details[cat].amount+=amount;
             details[cat].periodCount++;
             details[cat].periods.push(period);
-            if(cat==="air")details.air.usageM3+=Math.max(0,Number(row?.airUsageM3)||0);
+            if(cat==="air"){details.air.usageM3+=Math.max(0,Number(row?.airUsageM3)||0);if(row?.sanctionApplied){details.air.sanctions=details.air.sanctions||[];details.air.sanctions.push({period,reason:String(row.sanctionReason||"Sanksi Air"),amount:Math.max(0,Number(row.sanctionAmount)||0)});}}
           }
         }
         if(hasDue)totals.periodCount++;
@@ -841,7 +868,7 @@ export async function buildAnnualSummary(year, recordedBy=null) {
   const goLive=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:`${y}-01`;
   const yearStart=`${y}-01`,periodStart=goLive>yearStart?goLive:yearStart;
   if(periodStart.slice(0,4)!==String(y))throw new Error("Tahun ini berada sebelum bulan mulai aplikasi.");
-  const currentPeriod=monthKey();
+  const currentPeriod=currentPeriodKey();
   const periodEnd=`${y}-12`<currentPeriod?`${y}-12`:currentPeriod;
   const periods=[];
   for(let p=periodStart;p<=periodEnd;p=nextMonth(p))periods.push(p);
@@ -1092,4 +1119,96 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   await update(ref(db),updates);
   await refreshPublicSnapshotSafely();
   return {mode:"period",period:p,ledgerHouseholds:Object.keys(ledgers).filter(id=>!!ledgers[id]?.[p]).length,depositBalancesAdjusted:Object.keys(removedDeposits).length};
+}
+
+
+export async function createSpreadsheetBackupPayload() {
+  if(!db) throw new Error("Firebase belum dikonfigurasi.");
+  const [households,bills,advances,monthly,settings]=await Promise.all([
+    read("households"),read("bills"),read("fixed_advance_payments"),
+    read("financeSummaryByMonth"),getBillingSettings()
+  ]);
+  const homes=Object.entries(households||{}).map(([id,home])=>({id,...home}))
+    .sort((a,b)=>String(a.block||"").localeCompare(String(b.block||""),"id",{numeric:true,sensitivity:"base"}));
+  const periodKeys=[...new Set([
+    ...Object.keys(bills||{}),
+    ...Object.keys(monthly||{}),
+    ...Object.values(advances||{}).flatMap(row=>Object.keys(row||{}))
+  ])].filter(validPeriod).sort();
+  const configuredStart=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:null;
+  const years=[...new Set(periodKeys.map(period=>Number(period.slice(0,4))))];
+  const currentYear=new Date().getFullYear();
+  if(configuredStart)years.push(Number(configuredStart.slice(0,4)));
+  years.push(currentYear);
+  const sortedYears=[...new Set(years)].filter(year=>year>=2000&&year<=currentYear).sort((a,b)=>a-b);
+  const monthNames=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+  const categories=[{key:"kas",label:"Kas RT"},{key:"air",label:"Air"},{key:"sampah",label:"Sampah"}];
+  const sheets=[];
+  for(const year of sortedYears){
+    const periods=Array.from({length:12},(_,index)=>String(year)+"-"+String(index+1).padStart(2,"0"));
+    for(const category of categories){
+      const rows=[
+        [category.label+" · Keuangan Perum Puri Papahan · "+year],
+        ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
+        [""],
+        ["Alamat/Blok","Nama Kepala Keluarga","Alamat",...monthNames,"Jumlah"]
+      ];
+      for(const home of homes){
+        const monthlyValues=periods.map(period=>{
+          const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+          const paid=Math.max(0,Number(bill.paidAmount)||0);
+          const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
+          return Math.max(paid,advancePaid);
+        });
+        rows.push([String(home.block||""),String(home.headName||""),String(home.address||""),...monthlyValues,monthlyValues.reduce((sum,value)=>sum+value,0)]);
+      }
+      rows.push(["","","","TOTAL",...periods.map(period=>homes.reduce((sum,home)=>{
+        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+        const paid=Math.max(0,Number(bill.paidAmount)||0);
+        const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
+        return sum+Math.max(paid,advancePaid);
+      },0)),homes.reduce((sum,home)=>sum+periods.reduce((subtotal,period)=>{
+        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
+        return subtotal+Math.max(Math.max(0,Number(bill.paidAmount)||0),Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0));
+      },0),0)]);
+      sheets.push({name:category.label+" "+year,rows});
+    }
+    const summaryRows=[
+      ["Rekap Setiap Bulan · Keuangan Perum Puri Papahan · "+year],
+      ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
+      [""],
+      ["Bulan","Kas RT Masuk","Kas RT Keluar","Air Masuk","Air Keluar","Sampah Masuk","Sampah Keluar","Total Pemasukan","Total Pengeluaran"]
+    ];
+    for(const period of periods){
+      const summary=monthly?.[period]||{};
+      const values=["kas","air","sampah"].flatMap(key=>[
+        Math.max(0,Number(summary?.byCategory?.[key]?.income)||0),
+        Math.max(0,Number(summary?.byCategory?.[key]?.expenses)||0)
+      ]);
+      const income=values[0]+values[2]+values[4],expense=values[1]+values[3]+values[5];
+      summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense]);
+    }
+    summaryRows.push(["TOTAL",...Array.from({length:6},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0)),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[7])||0),0),summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[8])||0),0)]);
+    sheets.push({name:"Rekap Setiap Bulan "+year,rows:summaryRows});
+  }
+  return {format:"keuangan-rt-spreadsheet-backup",formatVersion:1,createdAt:new Date().toISOString(),years:sortedYears,sheets};
+}
+
+export async function createApplicationBackup() {
+  if(!db) throw new Error("Firebase belum dikonfigurasi.");
+  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
+  const entries=await Promise.all(nodes.map(async path=>[path,await read(path)]));
+  const data=Object.fromEntries(entries);
+  const emptyNodes=nodes.filter(path=>data[path]===null);
+  return {
+    format:"keuangan-perum-puri-papahan-backup",
+    formatVersion:1,
+    createdAt:new Date().toISOString(),
+    projectId:"keuangan-rt-ppp",
+    scope:"application-data",
+    note:"Backup mencakup data operasional Firebase yang dapat dibaca akun pengurus. Akun Firebase Authentication dan konfigurasi Firebase Rules tidak termasuk.",
+    includedNodes:nodes,
+    emptyNodes,
+    data
+  };
 }
