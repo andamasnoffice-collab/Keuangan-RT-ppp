@@ -545,7 +545,8 @@ export async function saveWaterReading({period,householdId,currentMeter,recorded
 }
 
 export async function getBillingSettings() {
-  return await read("settings/billingRates") || { kasMonthly: 0, waterAdmin: 0, waterPerM3: 0, sampahMonthly: 0, goLivePeriod: new Date().toISOString().slice(0,7), updatedAt: null };
+  const saved=await read("settings/billingRates") || {};
+  return {kasMonthly:0,waterAdmin:0,waterPerM3:0,sampahMonthly:0,goLivePeriod:new Date().toISOString().slice(0,7),...saved,waterSanction:{enabled:false,unpaidMonths:3,missingMeterMonths:2,mode:"highest_usage",fixedAmount:0,...(saved.waterSanction||{})}};
 }
 export async function saveBillingSettings(values) {
   if (!db) throw new Error("Firebase belum dikonfigurasi.");
