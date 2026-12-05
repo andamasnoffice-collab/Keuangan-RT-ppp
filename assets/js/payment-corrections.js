@@ -98,9 +98,15 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   const cashAccount="asset.cash."+category,arAccount="asset.receivable."+category;
   let cashLeft=cash,arLeft=applied;
   const originalLines=journal.lines.map(line=>({...line}));
+  const hasBillPeriodMetadata=originalLines.some(line=>line.category===category&&line.account===arAccount&&validPeriod(line.billPeriod));
+  const sameCategoryAllocations=(payment.items||[]).filter(entry=>(entry.cat||entry.category)===category&&!entry.advance&&!entry.correction?.cancelled);
+  if(!hasBillPeriodMetadata&&sameCategoryAllocations.length!==1){
+    throw new Error("Jurnal lama tidak menyimpan periode pada setiap alokasi. Koreksi transaksi multi-bulan memerlukan pemeriksaan manual.");
+  }
   const reversalLines=[];
   for(const line of originalLines){
     if(line.category!==category)continue;
+    if(hasBillPeriodMetadata&&line.billPeriod!==billPeriod)continue;
     if(line.account===cashAccount&&safeNumber(line.debit)>0&&cashLeft>0){
       const take=Math.min(safeNumber(line.debit),cashLeft);
       cashLeft-=take;
