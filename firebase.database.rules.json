@@ -74,6 +74,10 @@
       ".read": "auth != null",
       ".write": "auth != null"
     },
+    "payment_lookup": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
     "financeSummaryByMonth": {
       ".read": "auth != null",
       ".write": "auth != null"
