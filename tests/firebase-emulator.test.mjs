@@ -20,7 +20,8 @@ async function signup() {
 }
 
 function dbUrl(path) {
-  return databaseBase + (path ? "/" + path : "") + ".json?ns=" + databaseNamespace;
+  const endpoint = path ? "/" + path + ".json" : "/.json";
+  return databaseBase + endpoint + "?ns=" + databaseNamespace;
 }
 
 test("Realtime Database Rules enforce auth and atomic multi-location writes", async () => {
