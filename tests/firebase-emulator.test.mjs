@@ -26,7 +26,7 @@ function dbUrl(path) {
 
 test("Realtime Database Rules enforce auth and atomic multi-location writes", async () => {
   const token = await signup();
-  const root = "ci_emulator_checks/" + Date.now();
+  const root = "payment_lookup/ci_emulator_checks_" + Date.now();
   const allowedPath = "payment_lookup/test-house/2026-12/kas/test-payment";
   const forbiddenPath = "unruled_test_node/" + Date.now();
 
