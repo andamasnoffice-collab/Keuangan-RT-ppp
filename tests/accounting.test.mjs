@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {buildInvoiceJournal,buildPaymentJournal,buildExpenseJournal,buildOpeningJournal,summarizeLedger,cashFlow,trialBalance,paymentRecognizedCash,buildWaiverJournal,calculateAvailableBalance,buildAdvanceApplicationJournal,buildPublicCashFlowSummary} from "../assets/js/accounting.js";
-import {buildPublicFinanceProjection} from "../assets/js/data.js";
+import {buildPublicFinanceProjection} from "../assets/js/public-projection.js";
 const period="2026-11",date="2026-11-20";
 test("invoice accrual records receivable and revenue, not cash",()=>{
  const j=buildInvoiceJournal({id:"inv1",period,date,householdId:"h1",category:"kas",amount:100000});
