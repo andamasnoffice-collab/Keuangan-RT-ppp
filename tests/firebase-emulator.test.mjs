@@ -11,7 +11,7 @@ async function signup() {
   const response = await fetch(authBase + "/accounts:signUp?key=" + key, {
     method: "POST",
     headers: {"content-type":"application/json"},
-    body: JSON.stringify({email:"emulator-test@example.invalid",password:"EmulatorPass123!",returnSecureToken:true})
+    body: JSON.stringify({email:"emulator-test-" + Date.now() + "@example.invalid",password:"EmulatorPass123!",returnSecureToken:true})
   });
   const body = await response.json();
   assert.equal(response.ok, true, "Auth emulator signup failed: " + JSON.stringify(body));
