@@ -20,9 +20,8 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   if(!db||!householdId||!fixedCategories.includes(category)||!validPeriod(billPeriod)||!String(reason||"").trim()){
     throw new Error("Data koreksi tidak lengkap atau tidak valid.");
   }
-  const [indexedPayments,allTransactions,bill,balances,arrears]=await Promise.all([
+  const [indexedPayments,bill,balances,arrears]=await Promise.all([
     read("payment_lookup/"+householdId+"/"+billPeriod+"/"+category),
-    read("transactionsByMonth"),
     read("bills/"+billPeriod+"/"+householdId+"/"+category),
     read("category_balances/"+category),read("arrearsLedger/"+householdId)
   ]);
@@ -66,8 +65,9 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
     throw new Error("Nominal pembayaran tidak cocok dengan tagihan atau bukan pembayaran tunai penuh. Koreksi dihentikan.");
   }
 
+  const allTransactions=await read("transactionsByMonth/"+paymentPeriod);
   const monthText=moneyMonth(billPeriod);
-  const txMatches=Object.entries(allTransactions?.[paymentPeriod]||{}).filter(([,tx])=>
+  const txMatches=Object.entries(allTransactions||{}).filter(([,tx])=>
     tx?.type==="payment"&&tx?.referenceId===paymentId&&tx?.householdId===householdId&&
     tx?.category===category&&String(tx.description||"").includes(monthText)&&safeNumber(tx.amount)===applied&&tx.status!=="reversed"
   );
@@ -185,6 +185,10 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
 
   await writeAndVerify(updates,[
     "bills/"+billPeriod+"/"+householdId+"/"+category,
+    "arrearsSummary/"+householdId,
+    "category_balances/"+category,
+    "financeSummaryByMonth/"+paymentPeriod,
+    "transactionsByMonth/"+paymentPeriod+"/"+txId,
     "paymentsByMonth/"+paymentPeriod+"/"+paymentId,
     journalPath,
     "journal_entries/"+reversalId
