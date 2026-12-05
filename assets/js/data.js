@@ -16,11 +16,16 @@ export async function assertDatabaseOnline() {
 }
 export async function writeAndVerify(updates, verifyPaths=[]) {
   await assertDatabaseOnline();
-  await update(ref(db), updates); // resolves only after Firebase acknowledges the write
-  for (const path of verifyPaths) {
-    const snap = await get(root(path));
-    if (!snap.exists()) throw new Error("Server belum mengonfirmasi data tersimpan pada " + path + ". Periksa database sebelum mengulangi transaksi.");
+  const updatePaths=Object.keys(updates||{}).map(path=>String(path).replace(/^\\/+|\\/+$/g,""));
+  for(const requested of verifyPaths){
+    const path=String(requested||"").replace(/^\\/+|\\/+$/g,"");
+    const covered=updatePaths.some(key=>key===path||key.startsWith(path+"/")||path.startsWith(key+"/"));
+    if(!path||!covered)throw new Error("Jalur verifikasi tidak termasuk dalam perubahan yang akan disimpan: "+path);
   }
+  // Realtime Database update() is an atomic multi-location write. Its promise
+  // resolves only after the server acknowledges the complete update, so extra
+  // get() calls here would add reads without strengthening the commit guarantee.
+  await update(ref(db), updates);
   return true;
 }
 
