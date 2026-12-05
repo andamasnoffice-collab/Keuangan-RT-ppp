@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {buildInvoiceJournal,buildPaymentJournal,buildExpenseJournal,buildOpeningJournal,summarizeLedger,cashFlow,trialBalance,paymentRecognizedCash,buildWaiverJournal,calculateAvailableBalance,buildAdvanceApplicationJournal,buildPublicCashFlowSummary} from "../assets/js/accounting.js";
 import {buildPublicFinanceProjection} from "../assets/js/public-projection.js";
 const period="2026-11",date="2026-11-20";
@@ -116,4 +117,10 @@ test("public projection excludes corrected payment allocations and reversed fall
   transactionsByMonth:{"2026-11":{t1:{type:"payment",category:"kas",amount:50000,status:"reversed",referenceId:"legacy",description:"Pembayaran Kas RT"}}}
  });
  assert.equal(projection["2026-11"].totals.income,0);
+});
+
+
+test("application backup includes the payment lookup index",()=>{
+ const source=readFileSync(new URL("../assets/js/data.js",import.meta.url),"utf8");
+ assert.match(source,/const nodes=\\[[^\\]]*["']payment_lookup["']/);
 });
