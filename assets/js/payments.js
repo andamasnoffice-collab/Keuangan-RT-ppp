@@ -1,7 +1,7 @@
 import { ref, push } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { buildPaymentJournal, paymentRecognizedCash } from "./accounting.js?v=20261205-bill-period-journal1";
 import { db } from "./firebase.js";
-import { correctFixedPaymentMonth } from "./payment-corrections.js?v=20261205-inline-month-correction";
+import { correctFixedPaymentMonth } from "./payment-corrections.js?v=20261205-inline-month-correction2";
 import { reauthenticate } from "./auth.js";
 import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261205-full-audit2";
 
