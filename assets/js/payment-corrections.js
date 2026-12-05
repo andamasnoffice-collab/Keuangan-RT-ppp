@@ -20,8 +20,9 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   if(!db||!householdId||!fixedCategories.includes(category)||!validPeriod(billPeriod)||!String(reason||"").trim()){
     throw new Error("Data koreksi tidak lengkap atau tidak valid.");
   }
-  const [allPayments,allTransactions,bill,balances,arrears]=await Promise.all([
-    read("paymentsByMonth"),read("transactionsByMonth"),
+  const [indexedPayments,allTransactions,bill,balances,arrears]=await Promise.all([
+    read("payment_lookup/"+householdId+"/"+billPeriod+"/"+category),
+    read("transactionsByMonth"),
     read("bills/"+billPeriod+"/"+householdId+"/"+category),
     read("category_balances/"+category),read("arrearsLedger/"+householdId)
   ]);
@@ -30,14 +31,30 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   }
 
   const matches=[];
-  for(const [paymentPeriod,payments] of Object.entries(allPayments||{})){
-    for(const [paymentId,payment] of Object.entries(payments||{})){
+  const indexedEntries=Object.entries(indexedPayments||{});
+  if(indexedEntries.length){
+    // New payments carry a direct month/category lookup, avoiding a full-tree scan.
+    for(const [paymentId,paymentPeriod] of indexedEntries){
+      const payment=await read("paymentsByMonth/"+paymentPeriod+"/"+paymentId);
       if(payment?.householdId!==householdId||payment.cancelled)continue;
       (Array.isArray(payment.items)?payment.items:[]).forEach((item,index)=>{
         if((item.cat||item.category)===category&&item.period===billPeriod&&!item.advance&&!item.correction?.cancelled){
           matches.push({paymentPeriod,paymentId,payment,item,index});
         }
       });
+    }
+  }else{
+    // Legacy records have no lookup index; retain compatibility, but this path is more expensive.
+    const allPayments=await read("paymentsByMonth");
+    for(const [paymentPeriod,payments] of Object.entries(allPayments||{})){
+      for(const [paymentId,payment] of Object.entries(payments||{})){
+        if(payment?.householdId!==householdId||payment.cancelled)continue;
+        (Array.isArray(payment.items)?payment.items:[]).forEach((item,index)=>{
+          if((item.cat||item.category)===category&&item.period===billPeriod&&!item.advance&&!item.correction?.cancelled){
+            matches.push({paymentPeriod,paymentId,payment,item,index});
+          }
+        });
+      }
     }
   }
   if(matches.length!==1){
