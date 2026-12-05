@@ -24,7 +24,7 @@ export async function renderMonthlyPaymentReport(container){
   const periodInput=container.querySelector("#monthlyReportPeriod"),filter=container.querySelector("#monthlyReportFilter"),summary=container.querySelector("#monthlyReportSummary"),table=container.querySelector("#monthlyReportTable");
   async function refresh(){
     const period=periodInput.value;
-    if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(period)){table.innerHTML='<div class="muted-note">Pilih bulan yang valid.</div>';return;}
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)){table.innerHTML='<div class="muted-note">Pilih bulan yang valid.</div>';return;}
     table.innerHTML='<div class="empty">Mengambil data tagihan dari Firebase…</div>';
     try{
       const monthBills=period===initial?bills:await getMonthBills(period);
