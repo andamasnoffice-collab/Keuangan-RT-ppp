@@ -23,3 +23,5 @@ jobs:
           done
       - name: Run accounting tests
         run: node --experimental-default-type=module --test tests/*.test.mjs
+      - name: Run Firebase Realtime Database Rules emulator tests
+        run: npx --yes firebase-tools@14 emulators:exec --only database,auth --project demo-keuangan-rt-ppp "node --test tests/firebase-emulator.test.mjs"
