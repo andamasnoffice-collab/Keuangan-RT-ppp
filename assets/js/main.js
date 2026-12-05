@@ -6,7 +6,7 @@ import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
 import { renderMonthlyPaymentReport } from "./monthly-report.js?v=20261204-monthly-payment-report-fix1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
-import { cashFlow, trialBalance, summarizeLedger } from "./accounting.js?v=20261126-mutation1";
+import { cashFlow, trialBalance, summarizeLedger } from "./accounting.js?v=20261205-bill-period-journal1";
 
 const $ = s => document.querySelector(s);
 const money = n => "Rp " + new Intl.NumberFormat("id-ID",{maximumFractionDigits:0}).format(Number(n)||0);
