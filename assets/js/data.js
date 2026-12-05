@@ -1010,7 +1010,7 @@ export async function refreshPublicSnapshotSafely() {
   catch(error) { console.error("Sinkronisasi tampilan publik tertunda:",error); return false; }
 }
 
-const MASTER_DATA_NODES=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records"];
+const MASTER_DATA_NODES=["households","fixed_advance_payments","bills","payments","paymentsByMonth","payment_lookup","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records"];
 export async function deleteMasterData({mode,period,recordedBy}) {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
   const stamp=Date.now(),updates={};
@@ -1056,8 +1056,20 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   const [depositLedger,deposits,monthly,balances,settings,annual,journals,advanceRows]=await Promise.all([
     read("deposit_ledger"),read("deposits"),read("financeSummaryByMonth"),
     read("category_balances"),getBillingSettings(),read("annual_summaries"),
-    read("journal_entries"),read("fixed_advance_payments")
+    read("journal_entries"),read("fixed_advance_payments"),read("payment_lookup")
   ]);
+  // Remove lookup entries whose bill month or payment-record month is being deleted.
+  for(const [householdId,billPeriods] of Object.entries(paymentLookup||{})){
+    for(const [billPeriod,categories] of Object.entries(billPeriods||{})){
+      for(const category of ["kas","sampah"]){
+        for(const [paymentId,paymentPeriod] of Object.entries(categories?.[category]||{})){
+          if(billPeriod===p||paymentPeriod===p){
+            updates[`payment_lookup/${householdId}/${billPeriod}/${category}/${paymentId}`]=null;
+          }
+        }
+      }
+    }
+  }
   // Do not delete a prepayment record after it has already settled a later bill.
   for(const [householdId,periods] of Object.entries(advanceRows||{})){
     for(const [targetPeriod,categories] of Object.entries(periods||{})){
