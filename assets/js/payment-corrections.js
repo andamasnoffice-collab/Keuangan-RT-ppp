@@ -20,31 +20,42 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   if(!db||!householdId||!fixedCategories.includes(category)||!validPeriod(billPeriod)||!String(reason||"").trim()){
     throw new Error("Data koreksi tidak lengkap atau tidak valid.");
   }
-  const [indexedPayments,bill,balances,arrears]=await Promise.all([
+  const [indexedPayments,bill,balances,arrears,advance]=await Promise.all([
     read("payment_lookup/"+householdId+"/"+billPeriod+"/"+category),
     read("bills/"+billPeriod+"/"+householdId+"/"+category),
-    read("category_balances/"+category),read("arrearsLedger/"+householdId)
+    read("category_balances/"+category),read("arrearsLedger/"+householdId),
+    read("fixed_advance_payments/"+householdId+"/"+billPeriod+"/"+category)
   ]);
   if(!bill||safeNumber(bill.remaining)>0||safeNumber(bill.paidAmount)<=0){
     throw new Error("Tagihan tidak ditemukan atau tidak berstatus lunas. Muat ulang data.");
   }
+  if(advance||bill.advancePaymentId||Number(bill.advancePaidAt)>0){
+    throw new Error("Tagihan ini menggunakan pembayaran di muka. Koreksi harus dilakukan melalui pemeriksaan khusus, bukan pembatalan pembayaran biasa.");
+  }
 
   const matches=[];
   const indexedEntries=Object.entries(indexedPayments||{});
+  let indexedApplied=0;
   if(indexedEntries.length){
-    // New payments carry a direct month/category lookup, avoiding a full-tree scan.
+    // Read only indexed records first; scan legacy history only when the index
+    // cannot account for the full paid amount on this bill.
     for(const [paymentId,paymentPeriod] of indexedEntries){
       if(!validPeriod(paymentPeriod)||!paymentId)continue;
       const payment=await read("paymentsByMonth/"+paymentPeriod+"/"+paymentId);
       if(payment?.householdId!==householdId||payment.cancelled)continue;
       (Array.isArray(payment.items)?payment.items:[]).forEach((item,index)=>{
         if((item.cat||item.category)===category&&item.period===billPeriod&&!item.advance&&!item.correction?.cancelled){
+          const amount=Number(item.applied??item.cash);
+          if(Number.isSafeInteger(amount)&&amount>0)indexedApplied+=amount;
           matches.push({paymentPeriod,paymentId,payment,item,index});
         }
       });
     }
-  }else{
-    // Legacy records have no lookup index; retain compatibility, but this path is more expensive.
+  }
+  if(!indexedEntries.length||indexedApplied!==Number(bill.paidAmount)){
+    // Legacy records may coexist with indexed records. A full scan is only
+    // needed when the direct index is absent or does not reconcile to the bill.
+    matches.length=0;
     const allPayments=await read("paymentsByMonth");
     for(const [paymentPeriod,payments] of Object.entries(allPayments||{})){
       for(const [paymentId,payment] of Object.entries(payments||{})){
