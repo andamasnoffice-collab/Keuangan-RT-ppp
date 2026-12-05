@@ -164,6 +164,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         saveBtn.addEventListener("click",async()=>{
           const removed=[...box.querySelectorAll(`.payment-category[data-category="${cat}"] .fixed-month-check[data-paid="true"]:not(:checked)`)];
           if(!removed.length){setEdit(false);toast("Tidak ada bulan yang diubah.");return;}
+          if(removed.length>1){toast("Koreksi dilakukan satu bulan setiap kali agar setiap pembalikan dapat diverifikasi.");return;}
           const reason=prompt("Masukkan alasan koreksi "+labels[cat]+":");
           if(reason===null||!reason.trim()){toast("Alasan koreksi wajib diisi.");return;}
           if(!confirm(`Batalkan pembayaran ${labels[cat]} hanya untuk ${removed.length} bulan yang tidak dicentang? Bulan lain tetap lunas.`))return;
