@@ -195,6 +195,8 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   const revisedItems=(payment.items||[]).map((entry,i)=>i===index?{
     ...entry,correction:{cancelled:true,reason:String(reason).trim().slice(0,180),recordedBy:recordedBy||null,createdAt:stamp}
   }:entry);
+  // Remove the now-cancelled month from the lookup index in the same atomic write.
+  updates["payment_lookup/"+householdId+"/"+billPeriod+"/"+category+"/"+paymentId]=null;
   updates["paymentsByMonth/"+paymentPeriod+"/"+paymentId]={
     ...payment,items:revisedItems,
     cashReceived:Math.max(0,(Number(payment.cashReceived)||0)-cash),
