@@ -16,9 +16,9 @@ export async function assertDatabaseOnline() {
 }
 export async function writeAndVerify(updates, verifyPaths=[]) {
   await assertDatabaseOnline();
-  const updatePaths=Object.keys(updates||{}).map(path=>String(path).replace(/^\\/+|\\/+$/g,""));
+  const updatePaths=Object.keys(updates||{}).map(path=>String(path).replace(/^\/+|\/+$/g,""));
   for(const requested of verifyPaths){
-    const path=String(requested||"").replace(/^\\/+|\\/+$/g,"");
+    const path=String(requested||"").replace(/^\/+|\/+$/g,"");
     const covered=updatePaths.some(key=>key===path||key.startsWith(path+"/")||path.startsWith(key+"/"));
     if(!path||!covered)throw new Error("Jalur verifikasi tidak termasuk dalam perubahan yang akan disimpan: "+path);
   }
