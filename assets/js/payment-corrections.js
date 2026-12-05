@@ -1,6 +1,6 @@
 import { ref, push } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { db } from "./firebase.js";
-import { read, writeAndVerify, refreshPublicSnapshotSafely } from "./data.js?v=20261205-inline-month-correction";
+import { read, writeAndVerify, refreshPublicSnapshotSafely } from "./data.js?v=20261205-full-audit2";
 
 const fixedCategories=["kas","sampah"];
 const labels={kas:"Kas RT",sampah:"Sampah"};
