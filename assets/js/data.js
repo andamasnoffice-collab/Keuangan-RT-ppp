@@ -1053,7 +1053,7 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   }
 
   // Reverse deposit movements belonging to the deleted month, then keep all other periods intact.
-  const [depositLedger,deposits,monthly,balances,settings,annual,journals,advanceRows]=await Promise.all([
+  const [depositLedger,deposits,monthly,balances,settings,annual,journals,advanceRows,paymentLookup]=await Promise.all([
     read("deposit_ledger"),read("deposits"),read("financeSummaryByMonth"),
     read("category_balances"),getBillingSettings(),read("annual_summaries"),
     read("journal_entries"),read("fixed_advance_payments"),read("payment_lookup")
