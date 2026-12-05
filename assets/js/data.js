@@ -909,7 +909,9 @@ function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expe
     for(const [paymentId,payment] of paymentRows){
       for(const [index,item] of (payment?.items||[]).entries()){
         const cat=item?.category||item?.cat;
-        if(!byCategory[cat]||item?.advance)continue;
+        // Corrected month allocations remain in the audit record but must not
+        // be counted as current public income.
+        if(!byCategory[cat]||item?.advance||item?.correction?.cancelled)continue;
         const cash=n(item.cash);
         const recognized=cat==="air"
           ?(item.cashApplied===undefined?Math.max(0,cash-n(item.surplus)):n(item.cashApplied))
@@ -941,7 +943,7 @@ function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expe
     const knownPaymentRefs=new Set(paymentRows.flatMap(([id,row])=>[id,row?.id].filter(Boolean).map(String)));
     const unmatchedPayments=transactionRows.filter(([id,row])=>{
       const type=String(row?.type||"").toLowerCase(),desc=String(row?.description||"");
-      return /^(payment|income|pemasukan)$/.test(type)&&!(/deposit/i.test(desc))&&
+      return /^(payment|income|pemasukan)$/.test(type)&&row?.status!=="reversed"&&!(/deposit/i.test(desc))&&
         !(row?.referenceId&&knownPaymentRefs.has(String(row.referenceId)));
     });
     // Prefer the explicit cash-receipt row for Air; its companion allocation row may include deposit funds.
