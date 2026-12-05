@@ -1164,7 +1164,7 @@ export async function createSpreadsheetBackupPayload() {
 
 export async function createApplicationBackup() {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
-  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
+  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","payment_lookup","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
   const entries=await Promise.all(nodes.map(async path=>[path,await read(path)]));
   const data=Object.fromEntries(entries);
   const emptyNodes=nodes.filter(path=>data[path]===null);
