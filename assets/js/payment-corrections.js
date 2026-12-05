@@ -4,7 +4,7 @@ import { read, writeAndVerify, refreshPublicSnapshotSafely, setHouseholdArrearPe
 
 const fixedCategories=["kas","sampah"];
 const labels={kas:"Kas RT",sampah:"Sampah"};
-const validPeriod=value=>/^\\d{4}-(0[1-9]|1[0-2])$/.test(String(value||""));
+const validPeriod=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(String(value||""));
 const moneyMonth=period=>{
   const [year,month]=period.split("-").map(Number);
   return new Intl.DateTimeFormat("id-ID",{month:"long",year:"numeric"}).format(new Date(year,month-1,1));
