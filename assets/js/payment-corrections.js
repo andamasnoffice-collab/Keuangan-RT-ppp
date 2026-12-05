@@ -1,6 +1,6 @@
 import { ref, push } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { db } from "./firebase.js";
-import { read, writeAndVerify, refreshPublicSnapshotSafely, setHouseholdArrearPeriod } from "./data.js?v=20261205-inline-month-correction";
+import { read, writeAndVerify, refreshPublicSnapshotSafely } from "./data.js?v=20261205-inline-month-correction";
 
 const fixedCategories=["kas","sampah"];
 const labels={kas:"Kas RT",sampah:"Sampah"};
@@ -102,28 +102,44 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   updates["transactionsByMonth/"+paymentPeriod+"/"+txId+"/reversalReason"]=String(reason).trim().slice(0,180);
 
   const balance=balances||{};
+  const balanceCash=Number(balance.balance),balanceIncome=Number(balance.income);
+  if(!Number.isFinite(balanceCash)||!Number.isFinite(balanceIncome)||balanceCash<cash||balanceIncome<cash){
+    throw new Error("Saldo atau total penerimaan kategori tidak cukup untuk pembalikan. Perlu rekonsiliasi manual.");
+  }
   updates["category_balances/"+category]={
-    ...balance,
-    balance:(Number(balance.balance)||0)-cash,
-    income:Math.max(0,(Number(balance.income)||0)-cash),
-    updatedAt:stamp
+    ...balance,balance:balanceCash-cash,income:balanceIncome-cash,updatedAt:stamp
   };
 
-  if(summary){
-    const next={...summary,byCategory:{...(summary.byCategory||{})},incomeItems:{...(summary.incomeItems||{})},applied:{...(summary.applied||{})}};
-    const incomeItem=next.incomeItems[txId];
-    if(incomeItem){
-      const recognized=safeNumber(incomeItem.amount);
-      next.income=Math.max(0,(Number(next.income)||0)-recognized);
-      if(next.byCategory[category]){
-        next.byCategory[category]={...next.byCategory[category],income:Math.max(0,(Number(next.byCategory[category].income)||0)-recognized)};
-      }
-      delete next.incomeItems[txId];
-      delete next.applied[txId];
-    }
-    next.updatedAt=stamp;
-    updates[summaryPath]=next;
+  if(!summary)throw new Error("Ringkasan keuangan bulan transaksi tidak ditemukan. Koreksi dihentikan.");
+  const next={...summary,byCategory:{...(summary.byCategory||{})},incomeItems:{...(summary.incomeItems||{})},applied:{...(summary.applied||{})}};
+  const incomeItem=next.incomeItems[txId];
+  const categorySummary=next.byCategory[category];
+  if(!incomeItem||safeNumber(incomeItem.amount)!==safeNumber(tx.amount)||!categorySummary||safeNumber(categorySummary.income)<safeNumber(incomeItem.amount)||safeNumber(next.income)<safeNumber(incomeItem.amount)){
+    throw new Error("Ringkasan penerimaan tidak cocok dengan transaksi sumber. Koreksi dihentikan.");
   }
+  const recognized=safeNumber(incomeItem.amount);
+  next.income=Number(next.income)-recognized;
+  next.byCategory[category]={...categorySummary,income:Number(categorySummary.income)-recognized};
+  delete next.incomeItems[txId];
+  delete next.applied[txId];
+  next.updatedAt=stamp;
+  updates[summaryPath]=next;
+
+  // Recalculate household arrears summary in the same atomic multi-location write.
+  const arrearsLedger=arrears||{};
+  const revisedLedger={...(arrearsLedger[billPeriod]||{}),[category]:remaining,updatedAt:stamp};
+  const arrearsSummary={kas:0,air:0,sampah:0,total:0,periodCount:0,updatedAt:stamp};
+  for(const [period,row] of Object.entries(arrearsLedger)){
+    if(!validPeriod(period))continue;
+    const values=period===billPeriod?revisedLedger:row||{};
+    let hasDue=false;
+    for(const cat of ["kas","air","sampah"]){
+      const amount=safeNumber(values?.[cat]);arrearsSummary[cat]+=amount;if(amount>0)hasDue=true;
+    }
+    if(hasDue)arrearsSummary.periodCount++;
+  }
+  arrearsSummary.total=arrearsSummary.kas+arrearsSummary.air+arrearsSummary.sampah;
+  updates["arrearsSummary/"+householdId]=arrearsSummary;
 
   updates[journalPath]={...journal,lines:originalLines,totals:{debit:journalDebit,credit:journalCredit},updatedAt:stamp};
   const reversalId="payment_reversal_"+paymentId+"_"+category+"_"+billPeriod.replace("-","");
@@ -156,7 +172,5 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
     journalPath,
     "journal_entries/"+reversalId
   ]);
-  const latest=await read("arrearsLedger/"+householdId)||{};
-  await setHouseholdArrearPeriod(householdId,billPeriod,category,safeNumber(latest?.[billPeriod]?.[category]));
   await refreshPublicSnapshotSafely();
 }
