@@ -3,7 +3,7 @@ import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/fi
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
 import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261204-totalcash1";
 import { renderPaymentPage } from "./payments.js?v=20261201-category-toggle1";
-import { renderMonthlyPaymentReport } from "./monthly-report.js?v=20261204-monthly-payment-report";
+import { renderMonthlyPaymentReport } from "./monthly-report.js?v=20261204-monthly-payment-report-fix1";
 import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
 import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
 import { cashFlow, trialBalance, summarizeLedger } from "./accounting.js?v=20261126-mutation1";
