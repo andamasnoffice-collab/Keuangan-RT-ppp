@@ -34,6 +34,7 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   if(indexedEntries.length){
     // New payments carry a direct month/category lookup, avoiding a full-tree scan.
     for(const [paymentId,paymentPeriod] of indexedEntries){
+      if(!validPeriod(paymentPeriod)||!paymentId)continue;
       const payment=await read("paymentsByMonth/"+paymentPeriod+"/"+paymentId);
       if(payment?.householdId!==householdId||payment.cancelled)continue;
       (Array.isArray(payment.items)?payment.items:[]).forEach((item,index)=>{
@@ -60,10 +61,15 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
     throw new Error(matches.length?"Sumber pembayaran bulan ini tidak unik; perlu pemeriksaan manual.":"Sumber pembayaran bulan ini tidak ditemukan.");
   }
   const {paymentPeriod,paymentId,payment,item,index}=matches[0];
-  const applied=safeNumber(item.applied??item.cash),cash=safeNumber(item.cash??item.applied);
-  if(!applied||cash!==applied||safeNumber(bill.paidAmount)<applied){
-    throw new Error("Nominal pembayaran tidak cocok dengan tagihan atau bukan pembayaran tunai penuh. Koreksi dihentikan.");
+  const rawApplied=Number(item.applied??item.cash),rawCash=Number(item.cash??item.applied);
+  const rawPaid=Number(bill.paidAmount),rawBill=Number(bill.amount);
+  if(!Number.isSafeInteger(rawApplied)||rawApplied<=0||
+     !Number.isSafeInteger(rawCash)||rawCash!==rawApplied||
+     !Number.isSafeInteger(rawPaid)||rawPaid<rawApplied||
+     !Number.isSafeInteger(rawBill)||rawBill<rawPaid){
+    throw new Error("Nominal pembayaran atau data tagihan tidak valid, tidak bulat, atau bukan pembayaran tunai penuh. Koreksi dihentikan.");
   }
+  const applied=rawApplied,cash=rawCash;
 
   const allTransactions=await read("transactionsByMonth/"+paymentPeriod);
   const monthText=moneyMonth(billPeriod);
@@ -120,7 +126,7 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
 
   const balance=balances||{};
   const balanceCash=Number(balance.balance),balanceIncome=Number(balance.income);
-  if(!Number.isFinite(balanceCash)||!Number.isFinite(balanceIncome)||balanceCash<cash||balanceIncome<cash){
+  if(!Number.isSafeInteger(balanceCash)||!Number.isSafeInteger(balanceIncome)||balanceCash<cash||balanceIncome<cash){
     throw new Error("Saldo atau total penerimaan kategori tidak cukup untuk pembalikan. Perlu rekonsiliasi manual.");
   }
   updates["category_balances/"+category]={
@@ -131,7 +137,9 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   const next={...summary,byCategory:{...(summary.byCategory||{})},incomeItems:{...(summary.incomeItems||{})},applied:{...(summary.applied||{})}};
   const incomeItem=next.incomeItems[txId];
   const categorySummary=next.byCategory[category];
-  if(!incomeItem||safeNumber(incomeItem.amount)!==safeNumber(tx.amount)||!categorySummary||safeNumber(categorySummary.income)<safeNumber(incomeItem.amount)||safeNumber(next.income)<safeNumber(incomeItem.amount)){
+  if(!incomeItem||!Number.isSafeInteger(Number(incomeItem.amount))||Number(incomeItem.amount)!==Number(tx.amount)||!categorySummary||
+     !Number.isSafeInteger(Number(categorySummary.income))||!Number.isSafeInteger(Number(next.income))||
+     Number(categorySummary.income)<Number(incomeItem.amount)||Number(next.income)<Number(incomeItem.amount)){
     throw new Error("Ringkasan penerimaan tidak cocok dengan transaksi sumber. Koreksi dihentikan.");
   }
   const recognized=safeNumber(incomeItem.amount);
