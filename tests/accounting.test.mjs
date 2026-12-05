@@ -122,5 +122,5 @@ test("public projection excludes corrected payment allocations and reversed fall
 
 test("application backup includes the payment lookup index",()=>{
  const source=readFileSync(new URL("../assets/js/data.js",import.meta.url),"utf8");
- assert.ok(source.split("\\n").some(line=>line.includes("const nodes=")&&line.includes('"payment_lookup"')));
+ assert.ok(source.split(/\r?\n/).some(line=>line.includes("const nodes=")&&line.includes('"payment_lookup"')));
 });
