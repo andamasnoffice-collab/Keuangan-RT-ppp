@@ -20,7 +20,7 @@ async function signup() {
 }
 
 function dbUrl(path) {
-  return databaseBase + "/" + path + ".json?ns=" + databaseNamespace;
+  return databaseBase + (path ? "/" + path : "") + ".json?ns=" + databaseNamespace;
 }
 
 test("Realtime Database Rules enforce auth and atomic multi-location writes", async () => {
@@ -43,7 +43,7 @@ test("Realtime Database Rules enforce auth and atomic multi-location writes", as
   assert.equal(allowedRead.ok, true);
   assert.equal(await allowedRead.json(), "2026-12");
 
-  const mixedUpdate = await fetch(dbUrl(".") + "&auth=" + encodeURIComponent(token), {
+  const mixedUpdate = await fetch(dbUrl("") + "&auth=" + encodeURIComponent(token), {
     method:"PATCH",
     headers:{"content-type":"application/json"},
     body:JSON.stringify({
@@ -51,7 +51,8 @@ test("Realtime Database Rules enforce auth and atomic multi-location writes", as
       [forbiddenPath]:"must_be_rejected"
     })
   });
-  assert.equal(mixedUpdate.status, 401, "A multi-location update containing a forbidden path must fail");
+  const mixedBody = await mixedUpdate.text();
+  assert.equal(mixedUpdate.status, 401, "A multi-location update containing a forbidden path must fail: " + mixedBody);
 
   const partial = await fetch(dbUrl(root + "/should_not_commit") + "&auth=" + encodeURIComponent(token));
   assert.equal(partial.status, 200);
