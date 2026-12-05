@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {buildInvoiceJournal,buildPaymentJournal,buildExpenseJournal,buildOpeningJournal,summarizeLedger,cashFlow,trialBalance,paymentRecognizedCash,buildWaiverJournal,calculateAvailableBalance,buildAdvanceApplicationJournal,buildPublicCashFlowSummary} from "../assets/js/accounting.js";
+import {buildPublicFinanceProjection} from "../assets/js/data.js";
 const period="2026-11",date="2026-11-20";
 test("invoice accrual records receivable and revenue, not cash",()=>{
  const j=buildInvoiceJournal({id:"inv1",period,date,householdId:"h1",category:"kas",amount:100000});
@@ -94,4 +95,23 @@ test("public cash flow uses actual transaction records and excludes deposit-only
  assert.equal(projection["2026-11"].expenses,30000);
  assert.equal(Object.keys(projection["2026-11"].incomeItems).length,3);
  assert.equal(Object.keys(projection["2026-11"].expenseItems).length,1);
+});
+
+
+test("public projection includes Air deposit application as recognized income",()=>{
+ const projection=buildPublicFinanceProjection({
+  financeSummary:{"2026-11":{income:30000,incomeItems:{deposit_auto_p1:{date:"2026-11-01",category:"air",amount:30000,description:"Pelunasan tagihan Air dari deposit"}}}},
+  paymentsByMonth:{"2026-11":{p1:{householdId:"h1",items:[{cat:"air",cash:0,depositUsed:30000,applied:30000,surplus:0}],date:"2026-11-01"}}},
+  transactionsByMonth:{"2026-11":{t1:{type:"payment",category:"air",amount:30000,referenceId:"p1",description:"Pelunasan otomatis dari deposit air"}}}
+ });
+ assert.equal(projection["2026-11"].totals.income,30000);
+ assert.equal(projection["2026-11"].byCategory.air.incomeItems.length,1);
+});
+
+test("public projection excludes corrected payment allocations and reversed fallback rows",()=>{
+ const projection=buildPublicFinanceProjection({
+  paymentsByMonth:{"2026-11":{p1:{date:"2026-11-01",items:[{cat:"kas",cash:50000,applied:50000,period:"2026-11",correction:{cancelled:true}}]}}},
+  transactionsByMonth:{"2026-11":{t1:{type:"payment",category:"kas",amount:50000,status:"reversed",referenceId:"legacy",description:"Pembayaran Kas RT"}}}
+ });
+ assert.equal(projection["2026-11"].totals.income,0);
 });
