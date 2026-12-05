@@ -1,8 +1,9 @@
 import { ref, push } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
-import { buildPaymentJournal, paymentRecognizedCash } from "./accounting.js?v=20261126-cashflowfix2";
+import { buildPaymentJournal, paymentRecognizedCash } from "./accounting.js?v=20261205-bill-period-journal1";
 import { db } from "./firebase.js";
-import { renderFixedPaymentCorrections } from "./payment-corrections.js?v=20261204-fixed-payment-correction2";
-import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261201-category-toggle1";
+import { correctFixedPaymentMonth } from "./payment-corrections.js?v=20261205-inline-month-correction2";
+import { reauthenticate } from "./auth.js";
+import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261205-full-audit2";
 
 const categories=["kas","air","sampah"];
 const fixedCategories=["kas","sampah"];
@@ -67,12 +68,13 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
             const rows=fixedRows[cat];
             return `<section class="payment-category" data-category="${cat}">
               <div class="payment-category-head"><div><h4>${labels[cat]} ${categoryEnabled(cat)?"":"· OFF"}</h4><span class="muted tiny">${categoryEnabled(cat)?"Centang bulan yang dilunasi penuh":"Tagihan baru dihentikan; tunggakan lama tetap dapat dilunasi"}</span></div><strong class="fixed-total">${money(0)}</strong></div>
+              <div class="payment-category-actions"><button type="button" class="btn outline small" data-edit-category="${cat}">Edit Pembayaran</button><button type="button" class="btn primary small hidden" data-save-category="${cat}">Simpan Koreksi</button><button type="button" class="btn outline small hidden" data-cancel-edit="${cat}">Batal</button></div>
               <div class="payment-month-checklist" data-fixed-list="${cat}">
                 ${rows.map(row=>{
                   const paid=row.paid||row.billExists&&row.amount===0;
                   const blocked=!row.billExists;
                   const status=row.waived?"Sudah diputihkan":paid?"Sudah lunas":blocked?"Tagihan belum dibuat":row.future?"Pembayaran di muka · tarif dikunci":`Sisa tagihan: ${money(row.amount)}`;
-                  return `<label class="pay-month-row ${row.waived?"is-waived":paid?"is-paid":blocked?"is-not-created":""}" title="${esc(`${monthLabel(row.period)} · ${status}`)}"><input aria-label="${esc(`Bayar ${monthLabel(row.period)}`)}" type="checkbox" class="fixed-month-check" data-period="${row.period}" data-amount="${row.amount}" data-bill-exists="${row.billExists}" data-future="${row.future}" data-sequence="${row.sequence}" ${paid?"checked disabled":blocked?"disabled":""}><span><b>${new Intl.DateTimeFormat("id-ID",{month:"short"}).format(new Date(Number(row.period.slice(0,4)),Number(row.period.slice(5,7))-1,1))}</b><small>${row.period.slice(0,4)} · ${row.waived?"Diputihkan":""}</small></span></label>`;
+                  return `<label class="pay-month-row ${row.waived?"is-waived":paid?"is-paid":blocked?"is-not-created":""}" title="${esc(`${monthLabel(row.period)} · ${status}`)}"><input aria-label="${esc(`Bayar ${monthLabel(row.period)}`)}" type="checkbox" class="fixed-month-check" data-period="${row.period}" data-amount="${row.amount}" data-bill-exists="${row.billExists}" data-future="${row.future}" data-sequence="${row.sequence}" data-paid="${paid&&!row.future&&!row.waived}" ${paid?"checked disabled":blocked?"disabled":""}><span><b>${new Intl.DateTimeFormat("id-ID",{month:"short"}).format(new Date(Number(row.period.slice(0,4)),Number(row.period.slice(5,7))-1,1))}</b><small>${row.period.slice(0,4)} · ${row.waived?"Diputihkan":""}</small></span></label>`;
                 }).join("")}
               </div>
               <small class="muted fixed-help">Wajib berurutan. Centang bulan pertama yang belum lunas, lalu bulan berikutnya. Tidak bisa melompati bulan.</small>
@@ -112,6 +114,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         const billable=checks.filter(c=>c.dataset.sequence==="true");
         let openIndex=billable.findIndex(c=>!c.checked);
         checks.forEach(c=>{
+          if(editState[cat]&&c.dataset.paid==="true"){c.disabled=false;return;}
           if(c.checked&&num(c.dataset.amount)===0){c.disabled=true;return;}
           const index=billable.indexOf(c);
           if(index<0){c.disabled=true;return;}
@@ -136,9 +139,47 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
         box.querySelector("#sumTotal").textContent=money(kas+sampah+airCash);
         airInput.nextElementSibling.textContent=surplus>0?`Lebih bayar menjadi deposit Air: ${money(surplus)}`:airShort>0?`Sisa tagihan Air: ${money(airShort)}`:airGross>0?"Tagihan Air lunas.":"Tidak ada tagihan Air.";
       };
+      const editState={kas:false,sampah:false};
+      for(const cat of fixedCategories){
+        const editBtn=box.querySelector(`[data-edit-category="${cat}"]`);
+        const saveBtn=box.querySelector(`[data-save-category="${cat}"]`);
+        const cancelBtn=box.querySelector(`[data-cancel-edit="${cat}"]`);
+        const setEdit=enabled=>{
+          editState[cat]=enabled;
+          editBtn.classList.toggle("hidden",enabled);
+          saveBtn.classList.toggle("hidden",!enabled);
+          cancelBtn.classList.toggle("hidden",!enabled);
+          box.querySelectorAll(`.payment-category[data-category="${cat}"] .fixed-month-check`).forEach(check=>{
+            if(check.dataset.paid==="true")check.disabled=!enabled;
+          });
+          updateFixed(cat);
+        };
+        editBtn.addEventListener("click",async()=>{
+          const password=prompt("Masukkan kembali password akun pengurus untuk mengedit pembayaran:");
+          if(password===null)return;
+          try{await reauthenticate(password);setEdit(true);toast("Mode edit aktif. Hilangkan centang hanya pada bulan yang ingin dibatalkan.");}
+          catch(error){toast("Verifikasi password gagal: "+error.message);}
+        });
+        cancelBtn.addEventListener("click",()=>select.dispatchEvent(new Event("change")));
+        saveBtn.addEventListener("click",async()=>{
+          const removed=[...box.querySelectorAll(`.payment-category[data-category="${cat}"] .fixed-month-check[data-paid="true"]:not(:checked)`)];
+          if(!removed.length){setEdit(false);toast("Tidak ada bulan yang diubah.");return;}
+          if(removed.length>1){toast("Koreksi dilakukan satu bulan setiap kali agar setiap pembalikan dapat diverifikasi.");return;}
+          const reason=prompt("Masukkan alasan koreksi "+labels[cat]+":");
+          if(reason===null||!reason.trim()){toast("Alasan koreksi wajib diisi.");return;}
+          if(!confirm(`Batalkan pembayaran ${labels[cat]} hanya untuk ${removed.length} bulan yang tidak dicentang? Bulan lain tetap lunas.`))return;
+          saveBtn.disabled=true;saveBtn.textContent="Menyimpan…";
+          try{
+            for(const check of removed)await correctFixedPaymentMonth({householdId:id,category:cat,billPeriod:check.dataset.period,reason:reason.trim(),recordedBy:currentUser?.uid||null});
+            toast("Koreksi bulan terpilih tersimpan dan diverifikasi di Firebase.");
+            select.dispatchEvent(new Event("change"));
+          }catch(error){toast("Koreksi gagal: "+error.message);}
+          finally{saveBtn.disabled=false;saveBtn.textContent="Simpan Koreksi";}
+        });
+      }
       allFixedChecks.forEach(check=>check.addEventListener("change",()=>{
         const cat=check.closest(".payment-category").dataset.category;
-        if(!check.checked){
+        if(!check.checked&&!editState[cat]){
           const checks=[...box.querySelectorAll(`.payment-category[data-category="${cat}"] .fixed-month-check`)];
           const billable=checks.filter(c=>c.dataset.billExists==="true");
           const idx=billable.indexOf(check);
@@ -185,6 +226,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
                 updates[`bills/${item.period}/${id}/${cat}/remaining`]=0;
                 updates[`bills/${item.period}/${id}/${cat}/status`]="paid";
                 updates[`arrearsLedger/${id}/${item.period}/${cat}`]=0;
+                updates[`payment_lookup/${id}/${item.period}/${cat}/${paymentRef.key}`]=paymentPeriod;
               }
               const txRef=push(ref(db,`transactionsByMonth/${paymentPeriod}`));
               const desc=`Pelunasan ${labels[cat]} bulan ${monthLabel(item.period)}`;
@@ -285,5 +327,4 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
       });
     }catch(err){box.innerHTML=`<div class="muted-note">Gagal memuat tagihan: ${esc(err.message)}</div>`;}
   });
-  await renderFixedPaymentCorrections(container,{toast,currentUser});
 }

@@ -1,6 +1,7 @@
 import { ref, get, onValue, push, set, update, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { db } from "./firebase.js";
-import { buildExpenseJournal, buildInvoiceJournal, buildPaymentJournal, buildOpeningJournal, buildInvoiceAdjustmentJournal, buildAdvanceApplicationJournal, buildWaiverJournal, calculateAvailableBalance, buildPublicCashFlowSummary } from "./accounting.js?v=20261126-cashflowfix2";
+import { buildExpenseJournal, buildInvoiceJournal, buildPaymentJournal, buildOpeningJournal, buildInvoiceAdjustmentJournal, buildAdvanceApplicationJournal, buildWaiverJournal, calculateAvailableBalance, buildPublicCashFlowSummary } from "./accounting.js?v=20261205-bill-period-journal1";
+import { buildPublicFinanceProjection } from "./public-projection.js?v=20261205-public-projection1";
 
 const root = (path) => ref(db, path);
 async function retryIdempotent(operation) {
@@ -15,11 +16,16 @@ export async function assertDatabaseOnline() {
 }
 export async function writeAndVerify(updates, verifyPaths=[]) {
   await assertDatabaseOnline();
-  await update(ref(db), updates); // resolves only after Firebase acknowledges the write
-  for (const path of verifyPaths) {
-    const snap = await get(root(path));
-    if (!snap.exists()) throw new Error("Server belum mengonfirmasi data tersimpan pada " + path + ". Periksa database sebelum mengulangi transaksi.");
+  const updatePaths=Object.keys(updates||{}).map(path=>String(path).replace(/^\/+|\/+$/g,""));
+  for(const requested of verifyPaths){
+    const path=String(requested||"").replace(/^\/+|\/+$/g,"");
+    const covered=updatePaths.some(key=>key===path||key.startsWith(path+"/")||path.startsWith(key+"/"));
+    if(!path||!covered)throw new Error("Jalur verifikasi tidak termasuk dalam perubahan yang akan disimpan: "+path);
   }
+  // Realtime Database update() is an atomic multi-location write. Its promise
+  // resolves only after the server acknowledges the complete update, so extra
+  // get() calls here would add reads without strengthening the commit guarantee.
+  await update(ref(db), updates);
   return true;
 }
 
@@ -210,7 +216,7 @@ async function applyDepositToWaterBill(period,householdId,recordedBy){
     [`transactionsByMonth/${period}/${txRef.key}`]:{id:txRef.key,type:"payment",category:"air",amount:use,householdId,referenceId:paymentRef.key,date:period+"-01",description:"Pelunasan otomatis dari deposit air",recordedBy:recordedBy||null,createdAt:now},
   };
   await writeAndVerify(updates,[`paymentsByMonth/${period}/${paymentRef.key}`,`bills/${period}/${householdId}/air`,`deposits/${householdId}/air`]);
-  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage,sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
+  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:Math.max(0,Number(bill.usage)||0),sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
   await retryIdempotent(()=>applyMonthlySummaryDelta(period,"deposit_auto_"+paymentRef.key,{type:"income",category:"air",amount:use,date:period+"-01",description:"Pelunasan tagihan Air dari deposit"}));
   return use;
 }
@@ -895,88 +901,6 @@ export async function buildAnnualSummary(year, recordedBy=null) {
   return payload;
 }
 
-function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expensesByMonth={},transactionsByMonth={}}){
-  const periods=new Set([...Object.keys(financeSummary||{}),...Object.keys(paymentsByMonth||{}),...Object.keys(expensesByMonth||{}),...Object.keys(transactionsByMonth||{})]);
-  const labels={kas:"Kas RT",air:"Air",sampah:"Sampah"},result={};
-  const n=value=>Math.max(0,Number(value)||0);
-  for(const period of periods){
-    if(!validPeriod(period))continue;
-    const saved=financeSummary?.[period]||{};
-    const byCategory={};
-    for(const cat of ["kas","air","sampah"])byCategory[cat]={income:0,expenses:0,incomeItems:[],expenseItems:[]};
-    const paymentRows=Object.entries(paymentsByMonth?.[period]||{});
-    const expenseRows=Object.entries(expensesByMonth?.[period]||{});
-    for(const [paymentId,payment] of paymentRows){
-      for(const [index,item] of (payment?.items||[]).entries()){
-        const cat=item?.category||item?.cat;
-        if(!byCategory[cat]||item?.advance)continue;
-        const cash=n(item.cash);
-        const recognized=cat==="air"
-          ?(item.cashApplied===undefined?Math.max(0,cash-n(item.surplus)):n(item.cashApplied))
-          :cash;
-        if(!recognized)continue;
-        const billPeriod=validPeriod(item.period)?item.period:period;
-        const billMonth=new Date(Number(billPeriod.slice(0,4)),Number(billPeriod.slice(5,7))-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"});
-        const row={id:paymentId+"_"+index,date:payment.date||null,category:cat,amount:recognized,description:"Pembayaran warga · "+labels[cat]+" (tagihan "+billMonth+")"};
-        byCategory[cat].incomeItems.push(row);
-        byCategory[cat].income+=recognized;
-      }
-    }
-    // Advance payments become recognized only when they are applied to a bill.
-    for(const [id,row] of Object.entries(saved.incomeItems||{})){
-      if(!/penerapan pembayaran di muka/i.test(String(row?.description||"")))continue;
-      const cat=row.category;if(!byCategory[cat]||byCategory[cat].incomeItems.some(x=>x.id===id))continue;
-      const item={id,date:row.date||null,category:cat,amount:n(row.amount),description:String(row.description).slice(0,120)};
-      if(item.amount){byCategory[cat].incomeItems.push(item);byCategory[cat].income+=item.amount;}
-    }
-    for(const [id,row] of expenseRows){
-      const cat=row?.category,amount=n(row?.amount);
-      if(!byCategory[cat]||!amount)continue;
-      const item={id,date:row.date||null,category:cat,amount,description:String(row.description||("Pengeluaran "+labels[cat])).slice(0,120)};
-      byCategory[cat].expenseItems.push(item);byCategory[cat].expenses+=amount;
-    }
-    // Merge legacy transaction rows that are not represented by a payment/expense record.
-    // A month may contain automatic deposit rows in paymentsByMonth and cash payments only in transactionsByMonth.
-    const transactionRows=Object.entries(transactionsByMonth?.[period]||{});
-    const knownPaymentRefs=new Set(paymentRows.flatMap(([id,row])=>[id,row?.id].filter(Boolean).map(String)));
-    const unmatchedPayments=transactionRows.filter(([id,row])=>{
-      const type=String(row?.type||"").toLowerCase(),desc=String(row?.description||"");
-      return /^(payment|income|pemasukan)$/.test(type)&&!(/deposit/i.test(desc))&&
-        !(row?.referenceId&&knownPaymentRefs.has(String(row.referenceId)));
-    });
-    // Prefer the explicit cash-receipt row for Air; its companion allocation row may include deposit funds.
-    const airCashRefs=new Set(unmatchedPayments.filter(([,row])=>row?.category==="air"&&/penerimaan kas air/i.test(String(row?.description||""))).map(([id,row])=>String(row.referenceId||id)));
-    const fallbackGroups=new Map();
-    for(const [id,row] of unmatchedPayments){
-      const cat=row?.category,amount=n(row?.amount),desc=String(row?.description||"");
-      if(!byCategory[cat]||!amount)continue;
-      if(cat==="air"&&airCashRefs.size&&!/penerimaan kas air/i.test(desc)&&airCashRefs.has(String(row.referenceId||id)))continue;
-      const key=String(row.referenceId||id)+"|"+cat;
-      if(!fallbackGroups.has(key))fallbackGroups.set(key,{id,date:row.date||null,category:cat,amount,description:desc.slice(0,120)||("Pembayaran warga · "+labels[cat])});
-    }
-    for(const item of fallbackGroups.values()){
-      byCategory[item.category].incomeItems.push(item);
-      byCategory[item.category].income+=item.amount;
-    }
-    const knownExpenseRefs=new Set(expenseRows.flatMap(([id,row])=>[id,row?.id].filter(Boolean).map(String)));
-    for(const [id,row] of transactionRows){
-      const type=String(row?.type||"").toLowerCase(),cat=row?.category,amount=n(row?.amount);
-      if(!["expense","pengeluaran"].includes(type)||!byCategory[cat]||!amount||
-        (row?.referenceId&&knownExpenseRefs.has(String(row.referenceId))))continue;
-      const item={id,date:row.date||null,category:cat,amount,description:String(row.description||("Pengeluaran "+labels[cat])).slice(0,120)};
-      byCategory[cat].expenseItems.push(item);byCategory[cat].expenses+=amount;
-    }
-    for(const cat of ["kas","air","sampah"]){
-      byCategory[cat].incomeItems.sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
-      byCategory[cat].expenseItems.sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
-    }
-    const income=Object.values(byCategory).flatMap(x=>x.incomeItems);
-    const expenses=Object.values(byCategory).flatMap(x=>x.expenseItems);
-    result[period]={byCategory,income,expenses,totals:{income:income.reduce((sum,x)=>sum+x.amount,0),expenses:expenses.reduce((sum,x)=>sum+x.amount,0)}};
-  }
-  return result;
-}
-
 export async function refreshPublicSnapshot(currentPeriod, householdsOverride=null) {
   if(!validPeriod(currentPeriod)) throw new Error("Periode publik tidak valid.");
   const [homes,balances,financeSummary,arrearsSummary,arrearsLedger,deposits,advances,transactionsByMonth,paymentsByMonth,expensesByMonth,billingSettings]=await Promise.all([
@@ -1008,7 +932,7 @@ export async function refreshPublicSnapshotSafely() {
   catch(error) { console.error("Sinkronisasi tampilan publik tertunda:",error); return false; }
 }
 
-const MASTER_DATA_NODES=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records"];
+const MASTER_DATA_NODES=["households","fixed_advance_payments","bills","payments","paymentsByMonth","payment_lookup","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records"];
 export async function deleteMasterData({mode,period,recordedBy}) {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
   const stamp=Date.now(),updates={};
@@ -1051,11 +975,23 @@ export async function deleteMasterData({mode,period,recordedBy}) {
   }
 
   // Reverse deposit movements belonging to the deleted month, then keep all other periods intact.
-  const [depositLedger,deposits,monthly,balances,settings,annual,journals,advanceRows]=await Promise.all([
+  const [depositLedger,deposits,monthly,balances,settings,annual,journals,advanceRows,paymentLookup]=await Promise.all([
     read("deposit_ledger"),read("deposits"),read("financeSummaryByMonth"),
     read("category_balances"),getBillingSettings(),read("annual_summaries"),
-    read("journal_entries"),read("fixed_advance_payments")
+    read("journal_entries"),read("fixed_advance_payments"),read("payment_lookup")
   ]);
+  // Remove lookup entries whose bill month or payment-record month is being deleted.
+  for(const [householdId,billPeriods] of Object.entries(paymentLookup||{})){
+    for(const [billPeriod,categories] of Object.entries(billPeriods||{})){
+      for(const category of ["kas","sampah"]){
+        for(const [paymentId,paymentPeriod] of Object.entries(categories?.[category]||{})){
+          if(billPeriod===p||paymentPeriod===p){
+            updates[`payment_lookup/${householdId}/${billPeriod}/${category}/${paymentId}`]=null;
+          }
+        }
+      }
+    }
+  }
   // Do not delete a prepayment record after it has already settled a later bill.
   for(const [householdId,periods] of Object.entries(advanceRows||{})){
     for(const [targetPeriod,categories] of Object.entries(periods||{})){
@@ -1228,7 +1164,7 @@ export async function createSpreadsheetBackupPayload() {
 
 export async function createApplicationBackup() {
   if(!db) throw new Error("Firebase belum dikonfigurasi.");
-  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
+  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","payment_lookup","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
   const entries=await Promise.all(nodes.map(async path=>[path,await read(path)]));
   const data=Object.fromEntries(entries);
   const emptyNodes=nodes.filter(path=>data[path]===null);

@@ -851,3 +851,11 @@ th,td{line-height:1.45}
 .payment-correction-panel td .field{margin:0 0 6px}
 .payment-correction-panel td input{min-width:145px}
 .payment-correction-panel .btn.danger{white-space:nowrap}
+
+
+/* Inline payment correction controls */
+.payment-category-actions{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 8px}
+.payment-category-actions .btn{font-size:11px;padding:8px 11px}
+.payment-category-actions .btn.primary{background:var(--blue);color:#fff}
+.payment-month-checklist .fixed-month-check:not(:disabled){cursor:pointer}
+.payment-category:has([data-save-category]:not(.hidden)){border-color:#d6a84b;box-shadow:0 0 0 2px rgba(214,168,75,.12)}

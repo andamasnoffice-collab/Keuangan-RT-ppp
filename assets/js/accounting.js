@@ -57,10 +57,10 @@ export function buildPaymentJournal({id,period,date,householdId,items,createdAt}
     const cash=amount(item.cash||0),depositUsed=amount(item.depositUsed||0),applied=amount(item.applied||0),surplus=amount(item.surplus||0);
     if(cat!=="air"&&(depositUsed||surplus))throw new Error("Deposit hanya diperbolehkan untuk kategori Air.");
     if(item.advance&&cat==="air")throw new Error("Pembayaran di muka hanya berlaku untuk Kas RT dan Sampah.");
-    if(cash)lines.push(line(ACCOUNT["CASH_"+cat.toUpperCase()],cash,0,{category:cat}));
-    if(depositUsed)lines.push(line(ACCOUNT["DEPOSIT_"+cat.toUpperCase()],depositUsed,0,{category:cat,householdId}));
-    if(applied)lines.push(line(item.advance?ACCOUNT["ADVANCE_"+cat.toUpperCase()]:ACCOUNT["AR_"+cat.toUpperCase()],0,applied,{category:cat,householdId}));
-    if(surplus)lines.push(line(ACCOUNT["DEPOSIT_"+cat.toUpperCase()],0,surplus,{category:cat,householdId}));
+    if(cash)lines.push(line(ACCOUNT["CASH_"+cat.toUpperCase()],cash,0,{category:cat,billPeriod:item.period||period}));
+    if(depositUsed)lines.push(line(ACCOUNT["DEPOSIT_"+cat.toUpperCase()],depositUsed,0,{category:cat,householdId,billPeriod:item.period||period}));
+    if(applied)lines.push(line(item.advance?ACCOUNT["ADVANCE_"+cat.toUpperCase()]:ACCOUNT["AR_"+cat.toUpperCase()],0,applied,{category:cat,householdId,billPeriod:item.period||period}));
+    if(surplus)lines.push(line(ACCOUNT["DEPOSIT_"+cat.toUpperCase()],0,surplus,{category:cat,householdId,billPeriod:item.period||period}));
   }
   if(!lines.length)return null;
   return createJournalEntry({id,sourceType:"payment",sourceId:id,date,period,householdId,description:"Penerimaan pembayaran warga",createdAt,lines});
