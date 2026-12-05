@@ -210,7 +210,7 @@ async function applyDepositToWaterBill(period,householdId,recordedBy){
     [`transactionsByMonth/${period}/${txRef.key}`]:{id:txRef.key,type:"payment",category:"air",amount:use,householdId,referenceId:paymentRef.key,date:period+"-01",description:"Pelunasan otomatis dari deposit air",recordedBy:recordedBy||null,createdAt:now},
   };
   await writeAndVerify(updates,[`paymentsByMonth/${period}/${paymentRef.key}`,`bills/${period}/${householdId}/air`,`deposits/${householdId}/air`]);
-  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:usage,sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
+  await retryIdempotent(()=>setHouseholdArrearPeriod(householdId,period,"air",remaining,{airUsageM3:Math.max(0,Number(bill.usage)||0),sanctionApplied:!!bill.sanctionApplied,sanctionReason:bill.sanctionReason,sanctionAmount:bill.sanctionAmount}));
   await retryIdempotent(()=>applyMonthlySummaryDelta(period,"deposit_auto_"+paymentRef.key,{type:"income",category:"air",amount:use,date:period+"-01",description:"Pelunasan tagihan Air dari deposit"}));
   return use;
 }
@@ -895,7 +895,7 @@ export async function buildAnnualSummary(year, recordedBy=null) {
   return payload;
 }
 
-function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expensesByMonth={},transactionsByMonth={}}){
+export function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expensesByMonth={},transactionsByMonth={}}){
   const periods=new Set([...Object.keys(financeSummary||{}),...Object.keys(paymentsByMonth||{}),...Object.keys(expensesByMonth||{}),...Object.keys(transactionsByMonth||{})]);
   const labels={kas:"Kas RT",air:"Air",sampah:"Sampah"},result={};
   const n=value=>Math.max(0,Number(value)||0);
@@ -926,7 +926,7 @@ function buildPublicFinanceProjection({financeSummary={},paymentsByMonth={},expe
     }
     // Advance payments become recognized only when they are applied to a bill.
     for(const [id,row] of Object.entries(saved.incomeItems||{})){
-      if(!/penerapan pembayaran di muka/i.test(String(row?.description||"")))continue;
+      if(!/(penerapan pembayaran di muka|pelunasan tagihan air dari deposit)/i.test(String(row?.description||"")))continue;
       const cat=row.category;if(!byCategory[cat]||byCategory[cat].incomeItems.some(x=>x.id===id))continue;
       const item={id,date:row.date||null,category:cat,amount:n(row.amount),description:String(row.description).slice(0,120)};
       if(item.amount){byCategory[cat].incomeItems.push(item);byCategory[cat].income+=item.amount;}
