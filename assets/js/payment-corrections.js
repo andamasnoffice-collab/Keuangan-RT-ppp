@@ -92,12 +92,12 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
     if(line.category!==category)continue;
     if(line.account===cashAccount&&safeNumber(line.debit)>0&&cashLeft>0){
       const take=Math.min(safeNumber(line.debit),cashLeft);
-      line.debit=safeNumber(line.debit)-take;cashLeft-=take;
+      cashLeft-=take;
       reversalLines.push({...line,debit:0,credit:take});
     }
     if(line.account===arAccount&&line.householdId===householdId&&safeNumber(line.credit)>0&&arLeft>0){
       const take=Math.min(safeNumber(line.credit),arLeft);
-      line.credit=safeNumber(line.credit)-take;arLeft-=take;
+      arLeft-=take;
       reversalLines.push({...line,debit:take,credit:0});
     }
   }
@@ -166,7 +166,7 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
   arrearsSummary.total=arrearsSummary.kas+arrearsSummary.air+arrearsSummary.sampah;
   updates["arrearsSummary/"+householdId]=arrearsSummary;
 
-  updates[journalPath]={...journal,lines:originalLines,totals:{debit:journalDebit,credit:journalCredit},updatedAt:stamp};
+  // Keep the source journal immutable; the separate reversal journal records the correction.
   const reversalId="payment_reversal_"+paymentId+"_"+category+"_"+billPeriod.replace("-","");
   updates["journal_entries/"+reversalId]={
     ...journal,id:reversalId,sourceId:reversalId,sourceType:"payment_reversal",
@@ -198,7 +198,6 @@ export async function correctFixedPaymentMonth({householdId,category,billPeriod,
     "financeSummaryByMonth/"+paymentPeriod,
     "transactionsByMonth/"+paymentPeriod+"/"+txId,
     "paymentsByMonth/"+paymentPeriod+"/"+paymentId,
-    journalPath,
     "journal_entries/"+reversalId
   ]);
   await refreshPublicSnapshotSafely();
