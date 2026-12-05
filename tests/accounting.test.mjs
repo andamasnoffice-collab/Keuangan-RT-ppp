@@ -10,6 +10,8 @@ test("invoice accrual records receivable and revenue, not cash",()=>{
 test("partial cash payment balances and increases cash only by received amount",()=>{
  const j=buildPaymentJournal({id:"p1",period,date,householdId:"h1",items:[{cat:"air",cash:40000,depositUsed:0,applied:40000,surplus:0}]});
  assert.equal(j.totals.debit,40000);assert.equal(j.totals.credit,40000);
+ assert.equal(j.lines.find(x=>x.account==="asset.cash.air").billPeriod,period);
+ assert.equal(j.lines.find(x=>x.account==="asset.receivable.air").billPeriod,period);
 });
 test("overpayment credits deposit liability, not revenue",()=>{
  const j=buildPaymentJournal({id:"p2",period,date,householdId:"h1",items:[{cat:"air",cash:70000,depositUsed:0,applied:50000,surplus:20000}]});
