@@ -3,7 +3,7 @@ import { buildPaymentJournal, paymentRecognizedCash } from "./accounting.js?v=20
 import { db } from "./firebase.js";
 import { correctFixedPaymentMonth } from "./payment-corrections.js?v=20261205-inline-month-correction";
 import { reauthenticate } from "./auth.js";
-import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261201-category-toggle1";
+import { applyMonthlySummaryDelta, setHouseholdArrearPeriod, writeAndVerify, getHouseholdArrearLedger, getBillingSettings, read, refreshPublicSnapshotSafely } from "./data.js?v=20261205-full-audit2";
 
 const categories=["kas","air","sampah"];
 const fixedCategories=["kas","sampah"];
