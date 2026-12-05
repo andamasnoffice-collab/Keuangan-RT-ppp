@@ -226,6 +226,7 @@ export async function renderPaymentPage(container,{households,monthKey,toast,cur
                 updates[`bills/${item.period}/${id}/${cat}/remaining`]=0;
                 updates[`bills/${item.period}/${id}/${cat}/status`]="paid";
                 updates[`arrearsLedger/${id}/${item.period}/${cat}`]=0;
+                updates[`payment_lookup/${id}/${item.period}/${cat}/${paymentRef.key}`]=paymentPeriod;
               }
               const txRef=push(ref(db,`transactionsByMonth/${paymentPeriod}`));
               const desc=`Pelunasan ${labels[cat]} bulan ${monthLabel(item.period)}`;
