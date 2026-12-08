@@ -76,13 +76,16 @@ try {
   await page.locator("#createMonthlyBillsBtn").waitFor({timeout:10000});
   // The dashboard inserts the button before its async billing-run read finishes and before the click handler is attached.
   await page.waitForFunction(() => { const badge=document.querySelector("#billingRunBadge"); return badge && badge.textContent.trim() !== "Memeriksa periode…"; }, null, {timeout:10000});
+  const billingDialog = page.waitForEvent("dialog", { timeout: 5000 });
   await page.locator("#createMonthlyBillsBtn").click();
+  const confirmation = await billingDialog;
+  if (confirmation.type() !== "confirm") throw new Error("Monthly billing confirmation dialog was not a confirm dialog.");
   await page.waitForFunction(async ({p,t}) => {
     const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json?auth="+encodeURIComponent(t));
     return r.ok && (await r.json())==="completed";
   }, {p:period,t:idToken}, {timeout:15000});
-  const initialBills = await request("bills/"+period+"/"+householdId);
-  if (initialBills?.kas?.amount!==30000 || initialBills?.sampah?.amount!==15000 || initialBills?.air?.amount!==5000) { const [settings, homes, run] = await Promise.all([request("settings"), request("households/"+householdId), request("billing_runs/"+period)]); throw new Error("Monthly bill amounts did not match seeded test rates. Actual bills="+JSON.stringify(initialBills)+" settings="+JSON.stringify(settings)+" household="+JSON.stringify(homes)+" billingRun="+JSON.stringify(run)); }
+  const [initialBills, billingRunState, billingStatusState] = await Promise.all([request("bills/"+period+"/"+householdId), request("billing_runs/"+period), request("billing_runs/"+period+"/status")]);
+  if (initialBills?.kas?.amount!==30000 || initialBills?.sampah?.amount!==15000 || initialBills?.air?.amount!==5000) { const [settings, homes, toast] = await Promise.all([request("settings"), request("households/"+householdId), page.locator("#toast").innerText().catch(()=>"")]); throw new Error("Monthly bill amounts did not match seeded test rates. Actual bills="+JSON.stringify(initialBills)+" billingRun="+JSON.stringify(billingRunState)+" billingStatus="+JSON.stringify(billingStatusState)+" settings="+JSON.stringify(settings)+" household="+JSON.stringify(homes)+" toast="+toast); }
   checks.monthlyBilling = "passed";
 
   await page.locator('[data-page="payments"]').click();
