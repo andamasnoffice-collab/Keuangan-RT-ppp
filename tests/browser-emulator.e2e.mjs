@@ -45,6 +45,7 @@ try {
   await page.locator('[data-page="publicBills"]').click();
   await page.locator("#pageContent").getByRole("heading", {name:"Daftar Tunggakan"}).waitFor({timeout:10000});
 
+  await page.locator('[data-page="dashboard"]').click();
   await page.locator("#loginOpenBtn").click();
   await page.locator("#loginEmail").fill("browser-test@example.invalid");
   await page.locator("#loginPassword").fill("BrowserTest123!");
