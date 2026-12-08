@@ -74,6 +74,8 @@ try {
   checks.login = "passed";
 
   await page.locator("#createMonthlyBillsBtn").waitFor({timeout:10000});
+  // The dashboard inserts the button before its async billing-run read finishes and before the click handler is attached.
+  await page.waitForFunction(() => { const badge=document.querySelector("#billingRunBadge"); return badge && badge.textContent.trim() !== "Memeriksa periode…"; }, null, {timeout:10000});
   await page.locator("#createMonthlyBillsBtn").click();
   await page.waitForFunction(async ({p,t}) => {
     const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json?auth="+encodeURIComponent(t));
