@@ -1,4 +1,4 @@
-import { getHouseholds, getMonthBills } from "./data.js?v=20261205-full-audit2";
+import { getHouseholds, getMonthBills } from "./data.js?v=20261208-integration-emulator1";
 
 const labels={kas:"Kas RT",air:"Air",sampah:"Sampah"};
 const money=n=>"Rp "+new Intl.NumberFormat("id-ID",{maximumFractionDigits:0}).format(Number(n)||0);

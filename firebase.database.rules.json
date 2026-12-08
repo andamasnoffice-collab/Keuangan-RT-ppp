@@ -16,7 +16,12 @@
     },
     "deposits": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      ".write": "auth != null",
+      "$householdId": {
+        "air": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
     },
     "deposit_ledger": {
       ".read": "auth != null",
@@ -36,7 +41,12 @@
     },
     "category_balances": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      ".write": "auth != null",
+      "$category": {
+        "balance": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
     },
     "whatsapp_notifications": {
       ".read": "auth != null",
@@ -44,7 +54,9 @@
     },
     "audit_logs": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      "$logId": {
+        ".write": "auth != null && !data.exists()"
+      }
     },
     "summaries": {
       ".read": "auth != null",
@@ -100,7 +112,10 @@
     },
     "journal_entries": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      ".write": "auth != null",
+      "$entryId": {
+        ".validate": "!newData.exists() || (newData.hasChild('totals') && newData.child('totals/debit').val() == newData.child('totals/credit').val())"
+      }
     },
     "fixed_advance_payments": {
       ".read": "auth != null",
