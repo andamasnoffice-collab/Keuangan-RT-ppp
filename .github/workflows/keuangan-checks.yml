@@ -42,5 +42,7 @@ jobs:
         run: npm install --no-save --package-lock=false playwright
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run full browser test against disposable Firebase emulators
-        run: npx --yes firebase-tools@14 emulators:exec --only auth,database --project demo-keuangan-rt-ppp "node tests/browser-emulator.e2e.mjs"
+      - name: Check browser test syntax
+        run: node --check tests/browser-emulator.e2e.mjs && node --check tests/browser-finance-flow.e2e.mjs
+      - name: Run browser tests against disposable Firebase emulators
+        run: npx --yes firebase-tools@14 emulators:exec --only auth,database --project demo-keuangan-rt-ppp "node tests/browser-emulator.e2e.mjs && node tests/browser-finance-flow.e2e.mjs"
