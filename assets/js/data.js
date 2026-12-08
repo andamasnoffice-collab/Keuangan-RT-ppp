@@ -1,7 +1,7 @@
 import { ref, get, onValue, push, set, update, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { db } from "./firebase.js";
 import { buildExpenseJournal, buildInvoiceJournal, buildPaymentJournal, buildOpeningJournal, buildInvoiceAdjustmentJournal, buildAdvanceApplicationJournal, buildWaiverJournal, calculateAvailableBalance, buildPublicCashFlowSummary } from "./accounting.js?v=20261205-bill-period-journal1";
-import { buildPublicFinanceProjection } from "./public-projection.js?v=20261208-integration-emulator1";
+import { buildPublicFinanceProjection } from "./public-projection.js?v=20261205-public-projection1";
 
 const root = (path) => ref(db, path);
 async function retryIdempotent(operation) {
@@ -998,127 +998,175 @@ export async function deleteMasterData({ mode, period, recordedBy }) {
   const [depositLedger, deposits, monthly, balances, settings, annual, journals, advanceRows, paymentLookup, periodPayments, allBills, ledgers] = await Promise.all([
     read("deposit_ledger"), read("deposits"), read("financeSummaryByMonth"),
     read("category_balances"), getBillingSettings(), read("annual_summaries"),
-
-/* Restored from main to preserve existing backup features. */
-export async function createSpreadsheetBackupPayload() {
-  if(!db) throw new Error("Firebase belum dikonfigurasi.");
-  const [households,bills,advances,monthly,settings,journals]=await Promise.all([
-    read("households"),read("bills"),read("fixed_advance_payments"),
-    read("financeSummaryByMonth"),getBillingSettings(),read("journal_entries")
+    read("journal_entries"), read("fixed_advance_payments"), read("payment_lookup"),
+    read(`paymentsByMonth/${p}`), read("bills"), read("arrearsLedger")
   ]);
-  const homes=Object.entries(households||{}).map(([id,home])=>({id,...home}))
-    .sort((a,b)=>String(a.block||"").localeCompare(String(b.block||""),"id",{numeric:true,sensitivity:"base"}));
-  const periodKeys=[...new Set([
-    ...Object.keys(bills||{}),
-    ...Object.keys(monthly||{}),
-    ...Object.values(advances||{}).flatMap(row=>Object.keys(row||{})),
-    ...Object.values(journals||{}).map(entry=>entry?.period).filter(validPeriod)
-  ])].filter(validPeriod).sort();
-  // Cash position is derived from posted journal lines, not bill totals.
-  // Opening-balance journals establish the starting cash; subsequent
-  // asset.cash.* debit/credit movements change the running cash position.
-  let openingCash=0;
-  const cashMovementByPeriod={};
-  for(const entry of Object.values(journals||{})){
-    const period=entry?.period;
-    if(!validPeriod(period))continue;
-    for(const line of entry?.lines||[]){
-      if(!String(line?.account||"").startsWith("asset.cash."))continue;
-      const movement=(Number(line.debit)||0)-(Number(line.credit)||0);
-      if(!movement)continue;
-      if(entry.sourceType==="opening_balance")openingCash+=movement;
-      else{
-        const bucket=cashMovementByPeriod[period]||(cashMovementByPeriod[period]={inflow:0,outflow:0});
-        if(movement>0)bucket.inflow+=movement;
-        else bucket.outflow+=Math.abs(movement);
+
+  const removedDeposits = {};
+  for (const [id, row] of Object.entries(depositLedger || {})) {
+    if (periodOf(row) !== p) continue;
+    updates[`deposit_ledger/${id}`] = null;
+    const householdId = row?.householdId, category = row?.category;
+    if (!householdId || !["kas", "air", "sampah"].includes(category)) continue;
+    const key = `${householdId}/${category}`;
+    removedDeposits[key] = (removedDeposits[key] || 0) + (Number(row.amount) || 0);
+  }
+  for (const [key, delta] of Object.entries(removedDeposits)) {
+    const [householdId, category] = key.split("/");
+    const current = Number(deposits?.[householdId]?.[category]) || 0;
+    if (current - delta < 0) {
+      throw new Error(`Deposit ${category.toUpperCase()} warga pada periode ${p} sudah terpakai di periode lain. Batalkan transaksi pemakaian deposit tersebut terlebih dahulu.`);
+    }
+    updates[`deposits/${householdId}/${category}`] = current - delta;
+  }
+
+  const revisedLedgers = structuredClone(ledgers || {});
+  const affectedArrearHouseholds = new Set();
+  for (const [houseId, ledger] of Object.entries(revisedLedgers)) {
+    if (ledger?.[p]) {
+      delete ledger[p];
+      updates[`arrearsLedger/${houseId}/${p}`] = null;
+      affectedArrearHouseholds.add(houseId);
+    }
+  }
+
+  for (const payment of Object.values(periodPayments || {})) {
+    if (!payment || payment.cancelled) continue;
+    const hId = payment.householdId;
+    for (const item of payment.items || []) {
+      const cat = item?.cat || item?.category;
+      if (item?.correction?.cancelled || item?.advance) continue;
+      if ((cat === "kas" || cat === "sampah") && validPeriod(item.period) && item.period !== p) {
+        const targetBill = allBills?.[item.period]?.[hId]?.[cat];
+        if (targetBill) {
+          const revAmount = Math.max(0, Number(item.applied ?? item.cash) || 0);
+          const paidAfter = Math.max(0, (Number(targetBill.paidAmount) || 0) - revAmount);
+          const remAfter = Math.max(0, (Number(targetBill.amount) || 0) - paidAfter);
+          updates[`bills/${item.period}/${hId}/${cat}/paidAmount`] = paidAfter;
+          updates[`bills/${item.period}/${hId}/${cat}/remaining`] = remAfter;
+          updates[`bills/${item.period}/${hId}/${cat}/status`] = remAfter === 0 ? "paid" : paidAfter > 0 ? "partial" : "unpaid";
+          updates[`arrearsLedger/${hId}/${item.period}/${cat}`] = remAfter;
+          revisedLedgers[hId] ??= {};
+          revisedLedgers[hId][item.period] ??= {};
+          revisedLedgers[hId][item.period][cat] = remAfter;
+          affectedArrearHouseholds.add(hId);
+        }
+      }
+      if (cat === "air" && Array.isArray(item.allocations)) {
+        for (const alloc of item.allocations) {
+          if (!validPeriod(alloc.period) || alloc.period === p) continue;
+          const targetBill = allBills?.[alloc.period]?.[hId]?.air;
+          if (targetBill) {
+            const revAmount = Math.max(0, Number(alloc.amount) || 0);
+            const paidAfter = Math.max(0, (Number(targetBill.paidAmount) || 0) - revAmount);
+            const remAfter = Math.max(0, (Number(targetBill.amount) || 0) - paidAfter);
+            updates[`bills/${alloc.period}/${hId}/air/paidAmount`] = paidAfter;
+            updates[`bills/${alloc.period}/${hId}/air/remaining`] = remAfter;
+            updates[`bills/${alloc.period}/${hId}/air/status`] = remAfter === 0 ? "paid" : paidAfter > 0 ? "partial" : "unpaid";
+            updates[`arrearsLedger/${hId}/${alloc.period}/air`] = remAfter;
+            revisedLedgers[hId] ??= {};
+            revisedLedgers[hId][alloc.period] ??= {};
+            revisedLedgers[hId][alloc.period].air = remAfter;
+            affectedArrearHouseholds.add(hId);
+          }
+        }
       }
     }
   }
-  const configuredStart=validPeriod(settings?.goLivePeriod)?settings.goLivePeriod:null;
-  const years=[...new Set(periodKeys.map(period=>Number(period.slice(0,4))))];
-  const currentYear=new Date().getFullYear();
-  if(configuredStart)years.push(Number(configuredStart.slice(0,4)));
-  years.push(currentYear);
-  const sortedYears=[...new Set(years)].filter(year=>year>=2000&&year<=currentYear).sort((a,b)=>a-b);
-  const monthNames=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
-  const categories=[{key:"kas",label:"Kas RT"},{key:"air",label:"Air"},{key:"sampah",label:"Sampah"}];
-  const sheets=[];
-  for(const year of sortedYears){
-    const periods=Array.from({length:12},(_,index)=>String(year)+"-"+String(index+1).padStart(2,"0"));
-    for(const category of categories){
-      const rows=[
-        [category.label+" · Keuangan Perum Puri Papahan · "+year],
-        ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database"],
-        [""],
-        ["Alamat/Blok","Nama Kepala Keluarga","Alamat",...monthNames,"Jumlah"]
-      ];
-      for(const home of homes){
-        const monthlyValues=periods.map(period=>{
-          const bill=bills?.[period]?.[home.id]?.[category.key]||{};
-          const paid=Math.max(0,Number(bill.paidAmount)||0);
-          const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
-          return Math.max(paid,advancePaid);
-        });
-        rows.push([String(home.block||""),String(home.headName||""),String(home.address||""),...monthlyValues,monthlyValues.reduce((sum,value)=>sum+value,0)]);
+
+  for (const houseId of affectedArrearHouseholds) {
+    const ledger = revisedLedgers[houseId] || {};
+    const totals = { kas: 0, air: 0, sampah: 0, total: 0, periodCount: 0, updatedAt: stamp };
+    for (const [month, row] of Object.entries(ledger)) {
+      if (!validPeriod(month)) continue;
+      let due = false;
+      for (const cat of ["kas", "air", "sampah"]) {
+        const n = Math.max(0, Number(row?.[cat]) || 0);
+        totals[cat] += n;
+        if (n > 0) due = true;
       }
-      rows.push(["","","","TOTAL",...periods.map(period=>homes.reduce((sum,home)=>{
-        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
-        const paid=Math.max(0,Number(bill.paidAmount)||0);
-        const advancePaid=Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0);
-        return sum+Math.max(paid,advancePaid);
-      },0)),homes.reduce((sum,home)=>sum+periods.reduce((subtotal,period)=>{
-        const bill=bills?.[period]?.[home.id]?.[category.key]||{};
-        return subtotal+Math.max(Math.max(0,Number(bill.paidAmount)||0),Math.max(0,Number(advances?.[home.id]?.[period]?.[category.key]?.amount)||0));
-      },0),0)]);
-      sheets.push({name:category.label+" "+year,rows});
+      if (due) totals.periodCount++;
     }
-    const summaryRows=[
-      ["Rekap Setiap Bulan · Keuangan Perum Puri Papahan · "+year],
-      ["Diperbarui: "+new Date().toLocaleString("id-ID")+" · Sumber data: Firebase Realtime Database · Posisi kas berdasarkan jurnal kas terposting"],
-      [""],
-      ["Bulan","Kas RT Masuk","Kas RT Keluar","Air Masuk","Air Keluar","Sampah Masuk","Sampah Keluar","Total Pemasukan","Total Pengeluaran","Saldo Awal Kas Keseluruhan","Kas Masuk Keseluruhan","Kas Keluar Keseluruhan","Saldo Akhir Kas Keseluruhan"]
-    ];
-    const yearStart=String(year)+"-01";
-    let runningCash=openingCash;
-    for(const [priorPeriod,movement] of Object.entries(cashMovementByPeriod).sort(([a],[b])=>a.localeCompare(b))){
-      if(priorPeriod<yearStart)runningCash+=movement.inflow-movement.outflow;
-    }
-    const yearOpeningCash=runningCash;
-    let yearCashIn=0,yearCashOut=0;
-    for(const period of periods){
-      const summary=monthly?.[period]||{};
-      const values=["kas","air","sampah"].flatMap(key=>[
-        Math.max(0,Number(summary?.byCategory?.[key]?.income)||0),
-        Math.max(0,Number(summary?.byCategory?.[key]?.expenses)||0)
-      ]);
-      const income=values[0]+values[2]+values[4],expense=values[1]+values[3]+values[5];
-      const cashOpening=runningCash,movement=cashMovementByPeriod[period]||{inflow:0,outflow:0};
-      runningCash+=movement.inflow-movement.outflow;
-      yearCashIn+=movement.inflow;yearCashOut+=movement.outflow;
-      summaryRows.push([monthNames[Number(period.slice(5,7))-1],...values,income,expense,cashOpening,movement.inflow,movement.outflow,runningCash]);
-    }
-    const detailTotals=Array.from({length:8},(_,index)=>summaryRows.slice(4).reduce((sum,row)=>sum+(Number(row[index+1])||0),0));
-    summaryRows.push(["TOTAL",...detailTotals,yearOpeningCash,yearCashIn,yearCashOut,runningCash]);
-    sheets.push({name:"Rekap Setiap Bulan "+year,rows:summaryRows});
+    totals.total = totals.kas + totals.air + totals.sampah;
+    updates[`arrearsSummary/${houseId}`] = totals;
   }
-  return {format:"keuangan-rt-spreadsheet-backup",formatVersion:1,createdAt:new Date().toISOString(),years:sortedYears,sheets};
+
+  for (const [householdId, billPeriods] of Object.entries(paymentLookup || {})) {
+    for (const [billPeriod, categories] of Object.entries(billPeriods || {})) {
+      for (const category of ["kas", "sampah"]) {
+        for (const [paymentId, paymentPeriod] of Object.entries(categories?.[category] || {})) {
+          if (billPeriod === p || paymentPeriod === p) {
+            updates[`payment_lookup/${householdId}/${billPeriod}/${category}/${paymentId}`] = null;
+          }
+        }
+      }
+    }
+  }
+
+  for (const [householdId, periods] of Object.entries(advanceRows || {})) {
+    for (const [targetPeriod, categories] of Object.entries(periods || {})) {
+      for (const category of ["kas", "sampah"]) {
+        const advance = categories?.[category];
+        if (!advance || String(advance.date || "").slice(0, 7) !== p) continue;
+        const targetBill = await read(`bills/${targetPeriod}/${householdId}/${category}`);
+        if (targetBill?.advancePaymentId && targetBill.advancePaymentId === advance.paymentId) {
+          throw new Error(`Periode ${p} memiliki pembayaran di muka yang sudah diterapkan ke tagihan ${targetPeriod} (${category}). Periksa dan batalkan penerapan tagihan tujuan terlebih dahulu.`);
+        }
+        updates[`fixed_advance_payments/${householdId}/${targetPeriod}/${category}`] = null;
+      }
+    }
+  }
+
+  for (const [journalId, entry] of Object.entries(journals || {})) {
+    if (entry?.period === p || journalId.includes(`_${p}_`)) updates[`journal_entries/${journalId}`] = null;
+  }
+
+  const remainingMonthly = { ...(monthly || {}) };
+  delete remainingMonthly[p];
+  const goLive = validPeriod(settings?.goLivePeriod) ? settings.goLivePeriod : "0000-00";
+  const remainingJournals = Object.entries(journals || {}).filter(([jId, entry]) => entry?.period !== p && !jId.includes(`_${p}_`));
+  for (const category of ["kas", "air", "sampah"]) {
+    const opening = Number(balances?.[category]?.openingBalance ?? settings?.openingBalances?.[category]) || 0;
+    let income = 0, expense = 0, cashMovement = 0;
+    for (const [month, summary] of Object.entries(remainingMonthly)) {
+      if (month < goLive) continue;
+      income += Number(summary?.byCategory?.[category]?.income) || 0;
+      expense += Number(summary?.byCategory?.[category]?.expenses) || 0;
+    }
+    for (const [, entry] of remainingJournals) {
+      if (entry?.sourceType === "opening_balance" || !validPeriod(entry?.period) || entry.period < goLive) continue;
+      for (const line of entry.lines || []) {
+        if (line.account === `asset.cash.${category}`) cashMovement += (Number(line.debit) || 0) - (Number(line.credit) || 0);
+      }
+    }
+    updates[`category_balances/${category}`] = {
+      ...(balances?.[category] || {}),
+      openingBalance: opening,
+      balance: opening + cashMovement,
+      income,
+      expense,
+      updatedAt: stamp
+    };
+  }
+
+  for (const key of Object.keys(annual || {})) if (Number(key) >= year) updates[`annual_summaries/${key}`] = null;
+
+  const log = push(root("audit_logs"));
+  updates[`audit_logs/${log.key}`] = { type: "master_data_deleted_period", period: p, recordedBy: recordedBy || null, createdAt: stamp };
+  await update(ref(db), updates);
+  await refreshPublicSnapshotSafely();
+  return { mode: "period", period: p, ledgerHouseholds: affectedArrearHouseholds.size, depositBalancesAdjusted: Object.keys(removedDeposits).length };
+}
+
+export async function createSpreadsheetBackupPayload() {
+  const [households, bills, paymentsByMonth, expensesByMonth, deposits, categoryBalances, waterReadings, arrearsSummary] = await Promise.all([
+    getHouseholds(), read("bills"), read("paymentsByMonth"), read("expensesByMonth"), read("deposits"), read("category_balances"), read("water_readings"), read("arrearsSummary")
+  ]);
+  return { exportedAt: new Date().toISOString(), households, bills, paymentsByMonth, expensesByMonth, deposits, categoryBalances, waterReadings, arrearsSummary };
 }
 
 export async function createApplicationBackup() {
-  if(!db) throw new Error("Firebase belum dikonfigurasi.");
-  const nodes=["households","fixed_advance_payments","bills","payments","paymentsByMonth","payment_lookup","deposits","deposit_ledger","water_readings","expenses","expensesByMonth","transactions","transactionsByMonth","category_balances","whatsapp_notifications","summaries","financeSummaryByMonth","annual_summaries","arrearsLedger","arrearsSummary","billing_runs","water_import_runs","public_views","settings","journal_entries","opening_migrations","opening_migration_records","audit_logs"];
-  const entries=await Promise.all(nodes.map(async path=>[path,await read(path)]));
-  const data=Object.fromEntries(entries);
-  const emptyNodes=nodes.filter(path=>data[path]===null);
-  return {
-    format:"keuangan-perum-puri-papahan-backup",
-    formatVersion:1,
-    createdAt:new Date().toISOString(),
-    projectId:"keuangan-rt-ppp",
-    scope:"application-data",
-    note:"Backup mencakup data operasional Firebase yang dapat dibaca akun pengurus. Akun Firebase Authentication dan konfigurasi Firebase Rules tidak termasuk.",
-    includedNodes:nodes,
-    emptyNodes,
-    data
-  };
+  const nodes = ["households", "fixed_advance_payments", "bills", "payments", "paymentsByMonth", "payment_lookup", "deposits", "deposit_ledger", "water_readings", "expenses", "expensesByMonth", "transactions", "transactionsByMonth", "category_balances", "whatsapp_notifications", "summaries", "financeSummaryByMonth", "annual_summaries", "arrearsLedger", "arrearsSummary", "billing_runs", "water_import_runs", "public_views", "settings", "journal_entries", "opening_migrations", "opening_migration_records", "audit_logs"];
+  const entries = await Promise.all(nodes.map(async node => [node, await read(node)]));
+  return { exportedAt: new Date().toISOString(), version: "20261208-fintech-audit1", data: Object.fromEntries(entries) };
 }
