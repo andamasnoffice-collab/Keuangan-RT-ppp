@@ -24,6 +24,7 @@ const password = "BrowserFlow123!";
 const dbUrl = "http://127.0.0.1:9000";
 let browser;
 const failures = [];
+let idToken = "";
 const checks = {};
 async function request(path, method="GET", body) {
   const response = await fetch(dbUrl + "/" + path + ".json?auth=" + encodeURIComponent(idToken), {
@@ -41,7 +42,7 @@ try {
   });
   const signupBody = await signup.json();
   if (!signup.ok) throw new Error("Emulator account creation failed: " + JSON.stringify(signupBody));
-  const idToken = signupBody.idToken;
+  idToken = signupBody.idToken;
   const seed = {
     settings: { kasMonthly:30000, sampahMonthly:15000, waterAdmin:5000, waterPerM3:2500, goLivePeriod:period, waterSanction:{enabled:false,unpaidMonths:3,missingMeterMonths:2,mode:"highest_usage",fixedAmount:0} },
     households: { [householdId]: { id:householdId, block:"E2E-01", address:"Rumah Uji Emulator", headName:"Warga Uji", status:"active", billingEnabled:{kas:true,air:true,sampah:true}, initialWaterMeter:0, currentWaterMeter:0, billingStartPeriod:period, createdAt:Date.now() } }
