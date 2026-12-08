@@ -68,7 +68,13 @@ try {
   ];
   const failures = [];
   for (const [key,title] of pages) {
-    await page.locator('[data-page="' + key + '"]').click();
+    const navItem = page.locator('[data-page="' + key + '"]');
+    const navGroup = navItem.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' nav-group ')]");
+    const groupHeading = navGroup.locator(".nav-group-title");
+    if (await groupHeading.getAttribute("aria-expanded") === "false") {
+      await groupHeading.click();
+    }
+    await navItem.click();
     await page.locator("#pageTitle").filter({hasText:title}).waitFor({timeout:10000}).catch(async () => {
       failures.push(key + ": title did not become " + title);
     });
