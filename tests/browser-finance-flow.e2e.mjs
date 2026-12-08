@@ -80,7 +80,7 @@ try {
     return r.ok && (await r.json())==="completed";
   }, {p:period,t:idToken}, {timeout:15000});
   const initialBills = await request("bills/"+period+"/"+householdId);
-  if (initialBills?.kas?.amount!==30000 || initialBills?.sampah?.amount!==15000 || initialBills?.air?.amount!==5000) throw new Error("Monthly bill amounts did not match the seeded test rates.");
+  if (initialBills?.kas?.amount!==30000 || initialBills?.sampah?.amount!==15000 || initialBills?.air?.amount!==5000) { const [settings, homes, run] = await Promise.all([request("settings"), request("households/"+householdId), request("billing_runs/"+period)]); throw new Error("Monthly bill amounts did not match seeded test rates. Actual bills="+JSON.stringify(initialBills)+" settings="+JSON.stringify(settings)+" household="+JSON.stringify(homes)+" billingRun="+JSON.stringify(run)); }
   checks.monthlyBilling = "passed";
 
   await page.locator('[data-page="payments"]').click();
