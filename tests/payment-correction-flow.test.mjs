@@ -9,7 +9,7 @@ function loadCorrection(database) {
   let auditSequence = 0;
   const source = readFileSync(new URL("../assets/js/payment-corrections.js", import.meta.url), "utf8")
     .replace(/^import .*;\s*$/gm, "")
-    .replace(/^export\\s+(?=(?:async\\s+)?function\\s+)/gm, "");
+    .replace(/^export\s+(?=(?:async\s+)?function\s+)/gm, "");
   const read = async path => {
     const value = path.split("/").reduce((node, key) => node == null ? undefined : node[key], database);
     return value == null ? null : structuredClone(value);
