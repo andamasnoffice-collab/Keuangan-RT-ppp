@@ -75,10 +75,10 @@ try {
 
   await page.locator("#createMonthlyBillsBtn").waitFor({timeout:10000});
   await page.locator("#createMonthlyBillsBtn").click();
-  await page.waitForFunction(async p => {
-    const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json");
+  await page.waitForFunction(async ({p,t}) => {
+    const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json?auth="+encodeURIComponent(t));
     return r.ok && (await r.json())==="completed";
-  }, period, {timeout:15000});
+  }, {p:period,t:idToken}, {timeout:15000});
   const initialBills = await request("bills/"+period+"/"+householdId);
   if (initialBills?.kas?.amount!==30000 || initialBills?.sampah?.amount!==15000 || initialBills?.air?.amount!==5000) throw new Error("Monthly bill amounts did not match the seeded test rates.");
   checks.monthlyBilling = "passed";
@@ -90,14 +90,14 @@ try {
   await page.locator('.payment-category[data-category="sampah"] .fixed-month-check').first().check();
   await page.locator(".air-payment-amount").fill("10000");
   await page.locator("#savePayment").click();
-  await page.waitForFunction(async ({p,h}) => {
+  await page.waitForFunction(async ({p,h,t}) => {
     const [pay,dep]=await Promise.all([
-      fetch("http://127.0.0.1:9000/paymentsByMonth/"+p+".json"),
-      fetch("http://127.0.0.1:9000/deposits/"+h+"/air.json")
+      fetch("http://127.0.0.1:9000/paymentsByMonth/"+p+".json?auth="+encodeURIComponent(t)),
+      fetch("http://127.0.0.1:9000/deposits/"+h+"/air.json?auth="+encodeURIComponent(t))
     ]);
     const payments=await pay.json(), deposit=await dep.json();
     return !!payments && Object.keys(payments).length===1 && Number(deposit)===5000;
-  }, {p:period,h:householdId}, {timeout:15000});
+  }, {p:period,h:householdId,t:idToken}, {timeout:15000});
   const paymentRows = await request("paymentsByMonth/"+period);
   const payment = Object.values(paymentRows)[0];
   if (payment.cashReceived!==55000 || payment.appliedToBills!==50000 || payment.surplusDeposit!==5000) throw new Error("Payment totals or Air surplus allocation are incorrect.");
@@ -111,11 +111,11 @@ try {
   await page.locator('#expenseForm [name="description"]').fill("Uji pengeluaran Air");
   await page.locator('#expenseForm [name="proof"]').fill("E2E-RECEIPT-001");
   await page.locator('#expenseForm button[type="submit"]').click();
-  await page.waitForFunction(async p => {
-    const r=await fetch("http://127.0.0.1:9000/expensesByMonth/"+p+".json");
+  await page.waitForFunction(async ({p,t}) => {
+    const r=await fetch("http://127.0.0.1:9000/expensesByMonth/"+p+".json?auth="+encodeURIComponent(t));
     const rows=await r.json();
     return !!rows && Object.keys(rows).length===1;
-  }, period, {timeout:15000});
+  }, {p:period,t:idToken}, {timeout:15000});
   const airBalance = await request("category_balances/air");
   const depositAfterExpense = await request("deposits/"+householdId+"/air");
   if (Number(airBalance?.balance)!==8000 || Number(depositAfterExpense)!==5000) throw new Error("Expense changed the Air deposit liability or produced an unexpected cash balance.");
@@ -127,11 +127,11 @@ try {
   await page.locator('.payment-category[data-category="kas"] [data-save-category="kas"]').waitFor({state:"visible",timeout:10000});
   await page.locator('.payment-category[data-category="kas"] .fixed-month-check:checked').first().uncheck();
   await page.locator('.payment-category[data-category="kas"] [data-save-category="kas"]').click();
-  await page.waitForFunction(async ({p,h}) => {
-    const r=await fetch("http://127.0.0.1:9000/bills/"+p+"/"+h+"/kas.json");
+  await page.waitForFunction(async ({p,h,t}) => {
+    const r=await fetch("http://127.0.0.1:9000/bills/"+p+"/"+h+"/kas.json?auth="+encodeURIComponent(t));
     const bill=await r.json();
     return bill && Number(bill.remaining)===30000 && bill.status==="unpaid";
-  }, {p:period,h:householdId}, {timeout:15000});
+  }, {p:period,h:householdId,t:idToken}, {timeout:15000});
   const correctedBalance = await request("category_balances/kas");
   if (Number(correctedBalance?.balance)!==0) throw new Error("Cash balance was not reversed with the Kas payment correction.");
   checks.paymentCorrection = "passed";
