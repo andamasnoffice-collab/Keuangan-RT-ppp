@@ -27,3 +27,22 @@ jobs:
         run: node --experimental-default-type=module --test tests/payment-correction-flow.test.mjs
       - name: Run Firebase Realtime Database Rules emulator tests
         run: npx --yes firebase-tools@14 emulators:exec --only database,auth --project demo-keuangan-rt-ppp "node --test tests/firebase-emulator.test.mjs"
+
+  browser-emulator-e2e:
+    needs: syntax-and-accounting-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Check browser test syntax
+        run: node --check tests/browser-emulator.e2e.mjs && node --check tests/browser-finance-flow.e2e.mjs
+      - name: Run browser tests against disposable Firebase emulators
+        run: npx --yes firebase-tools@14 emulators:exec --only auth,database --project demo-keuangan-rt-ppp "node tests/browser-emulator.e2e.mjs && node tests/browser-finance-flow.e2e.mjs"

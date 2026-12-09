@@ -122,10 +122,10 @@ test("public projection excludes corrected payment allocations and reversed fall
 
 test("application backup includes the payment lookup index",()=>{
  const source=readFileSync(new URL("../assets/js/data.js",import.meta.url),"utf8");
- assert.ok(source.split(/\r?\n/).some(line=>line.includes("const nodes=")&&line.includes('"payment_lookup"')));
+ assert.ok(source.split(/\r?\n/).some(line=>/const\s+nodes\s*=/.test(line)&&line.includes('"payment_lookup"')));
 });
 
 test("payment correction removes the cancelled month from its lookup index atomically",()=>{
  const source=readFileSync(new URL("../assets/js/payment-corrections.js",import.meta.url),"utf8");
- assert.match(source,/updates\["payment_lookup\/".*billPeriod.*paymentId\]=null/);
+ assert.match(source,/updates\["payment_lookup\/"\s*\+\s*householdId\s*\+\s*".*?billPeriod.*?paymentId\]\s*=\s*null/);
 });

@@ -1,11 +1,11 @@
 import { firebaseConfigured, db } from "./firebase.js";
 import { onValue, ref, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { login, logout, observeSession, reauthenticate } from "./auth.js";
-import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261205-full-audit2";
-import { renderPaymentPage } from "./payments.js?v=20261205-full-audit2";
+import { getHouseholds, getMonthBills, getPayments, getExpenses, saveHousehold, setHouseholdArrearPeriod, read, getFinancialPosition, getPublicDashboard, getPublicBills, getBillingSettings, saveBillingSettings, createExpense, deleteExpense, createMonthlyBills, saveWaterReading, editWaterReading, getMonthTransactions, importWaterStatement, deleteMasterData, buildAnnualSummary, refreshPublicSnapshotSafely, syncHouseholdBillingHistory, waiveHouseholdBill, createApplicationBackup, createSpreadsheetBackupPayload } from "./data.js?v=20261208-integration-emulator1";
+import { renderPaymentPage } from "./payments.js?v=20261208-integration-emulator1";
 import { renderMonthlyPaymentReport } from "./monthly-report.js?v=20261204-monthly-payment-report-fix1";
-import { renderWhatsAppPage } from "./whatsapp.js?v=20261126-arrears1";
-import { renderOpeningMigration } from "./migration.js?v=20261126-arrears1";
+import { renderWhatsAppPage } from "./whatsapp.js?v=20261208-integration-emulator1";
+import { renderOpeningMigration } from "./migration.js?v=20261208-integration-emulator1";
 import { cashFlow, trialBalance, summarizeLedger } from "./accounting.js?v=20261205-bill-period-journal1";
 
 const $ = s => document.querySelector(s);
@@ -432,17 +432,23 @@ async function renderDashboard(c){
     runMessage.textContent="Klik sekali untuk membuat tagihan penuh bagi semua rumah aktif dan kontrak.";
   }
   runButton.addEventListener("click",async()=>{
-    if(!confirm(`Buat tagihan penuh periode ${monthKey()} untuk seluruh rumah aktif dan kontrak? Proses ini hanya dapat berhasil satu kali.`))return;
+    runButton.dataset.actionState="confirming";
+    if(!confirm(`Buat tagihan penuh periode ${monthKey()} untuk seluruh rumah aktif dan kontrak? Proses ini hanya dapat berhasil satu kali.`)){runButton.dataset.actionState="cancelled";return;}
+    runButton.dataset.actionState="confirmed";
     runButton.disabled=true;runButton.textContent="Membuat tagihan…";
     try{
+      runButton.dataset.actionState="running";
       const result=await createMonthlyBills(monthKey(),currentUser?.uid);
+      runButton.dataset.actionState="completed";
       toast(`Tagihan ${result.period} berhasil dibuat untuk ${result.householdCount} rumah. Daftar tunggakan publik ikut diperbarui.`);
       await render();
     }catch(err){
+      runButton.dataset.actionState="failed";runButton.dataset.actionError=String(err?.message||err);
       toast("Tagihan tidak dibuat: "+err.message);
       runButton.disabled=false;runButton.textContent="Buat Tagihan Bulan Ini · "+monthKey();
     }
   });
+  runButton.dataset.ready = "true";
   $("#publishPublicBtn").addEventListener("click", async ()=>{
     const button=$("#publishPublicBtn"),status=$("#spreadsheetBackupInlineStatus");
     button.disabled=true;button.textContent="Memperbarui…";

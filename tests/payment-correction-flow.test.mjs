@@ -9,7 +9,7 @@ function loadCorrection(database) {
   let auditSequence = 0;
   const source = readFileSync(new URL("../assets/js/payment-corrections.js", import.meta.url), "utf8")
     .replace(/^import .*;\s*$/gm, "")
-    .replace("export async function correctFixedPaymentMonth", "async function correctFixedPaymentMonth");
+    .replace(/^export\s+(?=(?:async\s+)?function\s+)/gm, "");
   const read = async path => {
     const value = path.split("/").reduce((node, key) => node == null ? undefined : node[key], database);
     return value == null ? null : structuredClone(value);
@@ -114,42 +114,42 @@ function fixture() {
   return { database, householdId, paymentId, novemberTx, decemberTx, amount };
 }
 
-test("correcting one month in a multi-month payment preserves the other month end-to-end", async () => {
+test("correcting the latest month in a multi-month payment preserves the earlier month end-to-end", async () => {
   const f = fixture();
   const correct = loadCorrection(f.database);
   await correct({
-    householdId: f.householdId, category: "kas", billPeriod: "2026-11",
+    householdId: f.householdId, category: "kas", billPeriod: "2026-12",
     reason: "Salah input bulan", recordedBy: "admin-test"
   });
 
   const db = f.database;
-  assert.equal(db.bills["2026-11"][f.householdId].kas.paidAmount, 0);
-  assert.equal(db.bills["2026-11"][f.householdId].kas.remaining, f.amount);
-  assert.equal(db.bills["2026-11"][f.householdId].kas.status, "unpaid");
-  assert.equal(db.arrearsLedger[f.householdId]["2026-11"].kas, f.amount);
+  assert.equal(db.bills["2026-12"][f.householdId].kas.paidAmount, 0);
+  assert.equal(db.bills["2026-12"][f.householdId].kas.remaining, f.amount);
+  assert.equal(db.bills["2026-12"][f.householdId].kas.status, "unpaid");
+  assert.equal(db.arrearsLedger[f.householdId]["2026-12"].kas, f.amount);
   assert.equal(db.arrearsSummary[f.householdId].kas, f.amount);
 
-  assert.equal(db.bills["2026-12"][f.householdId].kas.paidAmount, f.amount);
-  assert.equal(db.bills["2026-12"][f.householdId].kas.remaining, 0);
-  assert.equal(db.arrearsLedger[f.householdId]["2026-12"].kas, 0);
+  assert.equal(db.bills["2026-11"][f.householdId].kas.paidAmount, f.amount);
+  assert.equal(db.bills["2026-11"][f.householdId].kas.remaining, 0);
+  assert.equal(db.arrearsLedger[f.householdId]["2026-11"].kas, 0);
 
   assert.equal(db.category_balances.kas.balance, f.amount);
   assert.equal(db.category_balances.kas.income, f.amount);
-  assert.equal(db.transactionsByMonth["2026-12"][f.novemberTx].status, "reversed");
-  assert.equal(db.transactionsByMonth["2026-12"][f.decemberTx].status, undefined);
+  assert.equal(db.transactionsByMonth["2026-12"][f.decemberTx].status, "reversed");
+  assert.equal(db.transactionsByMonth["2026-12"][f.novemberTx].status, undefined);
   assert.equal(db.financeSummaryByMonth["2026-12"].income, f.amount);
-  assert.equal(db.financeSummaryByMonth["2026-12"].incomeItems[f.novemberTx], undefined);
-  assert.equal(db.financeSummaryByMonth["2026-12"].incomeItems[f.decemberTx].amount, f.amount);
+  assert.equal(db.financeSummaryByMonth["2026-12"].incomeItems[f.decemberTx], undefined);
+  assert.equal(db.financeSummaryByMonth["2026-12"].incomeItems[f.novemberTx].amount, f.amount);
 
   const payment = db.paymentsByMonth["2026-12"][f.paymentId];
-  assert.equal(payment.items[0].correction.cancelled, true);
-  assert.equal(payment.items[1].correction, undefined);
+  assert.equal(payment.items[1].correction.cancelled, true);
+  assert.equal(payment.items[0].correction, undefined);
   assert.equal(payment.cashReceived, f.amount);
   assert.equal(payment.appliedToBills, f.amount);
-  assert.equal(db.payment_lookup[f.householdId]["2026-11"].kas[f.paymentId], undefined);
-  assert.equal(db.payment_lookup[f.householdId]["2026-12"].kas[f.paymentId], "2026-12");
+  assert.equal(db.payment_lookup[f.householdId]["2026-12"].kas[f.paymentId], undefined);
+  assert.equal(db.payment_lookup[f.householdId]["2026-11"].kas[f.paymentId], "2026-12");
 
-  const reversal = db.journal_entries["payment_reversal_" + f.paymentId + "_kas_202611"];
+  const reversal = db.journal_entries["payment_reversal_" + f.paymentId + "_kas_202612"];
   assert.ok(reversal);
   assert.equal(reversal.totals.debit, f.amount);
   assert.equal(reversal.totals.credit, f.amount);
@@ -159,11 +159,11 @@ test("correcting one month in a multi-month payment preserves the other month en
 
 test("correction rejects a payment with an ambiguous transaction source without writing", async () => {
   const f = fixture();
-  f.database.transactionsByMonth["2026-12"].duplicate = structuredClone(f.database.transactionsByMonth["2026-12"][f.novemberTx]);
+  f.database.transactionsByMonth["2026-12"].duplicate = structuredClone(f.database.transactionsByMonth["2026-12"][f.decemberTx]);
   const before = structuredClone(f.database);
   const correct = loadCorrection(f.database);
   await assert.rejects(
-    correct({ householdId: f.householdId, category: "kas", billPeriod: "2026-11", reason: "Uji", recordedBy: "admin-test" }),
+    correct({ householdId: f.householdId, category: "kas", billPeriod: "2026-12", reason: "Uji", recordedBy: "admin-test" }),
     /tidak ditemukan secara unik/
   );
   assert.deepEqual(f.database, before);

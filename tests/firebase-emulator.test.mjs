@@ -59,6 +59,45 @@ test("Realtime Database Rules enforce auth and atomic multi-location writes", as
   assert.equal(partial.status, 200);
   assert.equal(await partial.json(), null, "Rejected multi-location update must not partially write");
 
+
+  // Validate the additional constraints in the proposed Rules, only against the disposable emulator.
+  const authQuery = "&auth=" + encodeURIComponent(token);
+  const validDeposit = await fetch(dbUrl("deposits/emulator-house/air") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify(12500)
+  });
+  assert.equal(validDeposit.ok, true, "Non-negative Air deposit should be accepted");
+  const invalidDeposit = await fetch(dbUrl("deposits/emulator-house/air") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify(-1)
+  });
+  assert.equal(invalidDeposit.status, 401, "Negative Air deposit should be rejected");
+
+  const invalidBalance = await fetch(dbUrl("category_balances/kas/balance") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify(-1)
+  });
+  assert.equal(invalidBalance.status, 401, "Negative category balance should be rejected");
+
+  const balancedJournal = await fetch(dbUrl("journal_entries/emulator-balanced") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"},
+    body:JSON.stringify({totals:{debit:100,credit:100},lines:[]})
+  });
+  assert.equal(balancedJournal.ok, true, "Balanced journal should be accepted");
+  const unbalancedJournal = await fetch(dbUrl("journal_entries/emulator-unbalanced") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"},
+    body:JSON.stringify({totals:{debit:100,credit:99},lines:[]})
+  });
+  assert.equal(unbalancedJournal.status, 401, "Unbalanced journal should be rejected");
+
+  const auditCreate = await fetch(dbUrl("audit_logs/emulator-immutable") + authQuery, {
+    method:"PUT", headers:{"content-type":"application/json"},
+    body:JSON.stringify({type:"emulator_test",createdAt:Date.now()})
+  });
+  assert.equal(auditCreate.ok, true, "New audit log should be accepted");
+  const auditUpdate = await fetch(dbUrl("audit_logs/emulator-immutable") + authQuery, {
+    method:"PATCH", headers:{"content-type":"application/json"},
+    body:JSON.stringify({type:"tampered"})
+  });
+  assert.equal(auditUpdate.status, 401, "Existing audit log should be immutable");
+
   const cleanup = await fetch(dbUrl(root) + "&auth=" + encodeURIComponent(token), {method:"DELETE"});
   assert.equal(cleanup.ok, true);
   const cleanupIndex = await fetch(dbUrl(allowedPath) + "&auth=" + encodeURIComponent(token), {method:"DELETE"});
