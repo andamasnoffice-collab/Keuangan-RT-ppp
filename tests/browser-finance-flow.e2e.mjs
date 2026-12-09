@@ -80,6 +80,16 @@ try {
   await page.locator("#createMonthlyBillsBtn").click();
   const confirmation = await billingDialog;
   if (confirmation.type() !== "confirm") throw new Error("Monthly billing confirmation dialog was not a confirm dialog.");
+  await page.waitForFunction(() => {
+    const button=document.querySelector("#createMonthlyBillsBtn");
+    return button && ["completed","failed","cancelled"].includes(button.dataset.actionState);
+  }, null, {timeout:20000});
+  const actionState = await page.locator("#createMonthlyBillsBtn").getAttribute("data-action-state");
+  const actionError = await page.locator("#createMonthlyBillsBtn").getAttribute("data-action-error");
+  if(actionState!=="completed") {
+    const [runState,toast] = await Promise.all([request("billing_runs/"+period),page.locator("#toast").innerText().catch(()=>"")]);
+    throw new Error("Monthly billing action did not complete. actionState="+actionState+" actionError="+actionError+" billingRun="+JSON.stringify(runState)+" toast="+toast);
+  }
   await page.waitForFunction(async ({p,t}) => {
     const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json?auth="+encodeURIComponent(t));
     return r.ok && (await r.json())==="completed";
