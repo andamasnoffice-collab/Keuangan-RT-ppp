@@ -75,7 +75,7 @@ try {
 
   await page.locator("#createMonthlyBillsBtn").waitFor({timeout:10000});
   // The dashboard inserts the button before its async billing-run read finishes and before the click handler is attached.
-  await page.waitForFunction(() => { const badge=document.querySelector("#billingRunBadge"); return badge && badge.textContent.trim() !== "Memeriksa periode…"; }, null, {timeout:10000});
+  await page.waitForFunction(() => { const button=document.querySelector("#createMonthlyBillsBtn"); return button && button.dataset.ready === "true" && !button.disabled; }, null, {timeout:15000});
   const billingDialog = page.waitForEvent("dialog", { timeout: 5000 });
   await page.locator("#createMonthlyBillsBtn").click();
   const confirmation = await billingDialog;
