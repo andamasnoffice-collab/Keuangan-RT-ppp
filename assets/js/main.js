@@ -443,6 +443,7 @@ async function renderDashboard(c){
       runButton.disabled=false;runButton.textContent="Buat Tagihan Bulan Ini · "+monthKey();
     }
   });
+  runButton.dataset.ready = "true";
   $("#publishPublicBtn").addEventListener("click", async ()=>{
     const button=$("#publishPublicBtn"),status=$("#spreadsheetBackupInlineStatus");
     button.disabled=true;button.textContent="Memperbarui…";
