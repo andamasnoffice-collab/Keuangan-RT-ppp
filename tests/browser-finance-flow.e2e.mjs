@@ -76,6 +76,10 @@ try {
   await page.locator("#createMonthlyBillsBtn").waitFor({timeout:10000});
   // The dashboard inserts the button before its async billing-run read finishes and before the click handler is attached.
   await page.waitForFunction(() => { const button=document.querySelector("#createMonthlyBillsBtn"); return button && button.dataset.ready === "true" && !button.disabled; }, null, {timeout:15000});
+  const appHouseholdsBeforeBilling = await page.evaluate(async () => {
+    const module = await import("/assets/js/data.js");
+    return await module.getHouseholds();
+  });
   const billingDialog = page.waitForEvent("dialog", { timeout: 5000 });
   await page.locator("#createMonthlyBillsBtn").click();
   const confirmation = await billingDialog;
@@ -88,7 +92,7 @@ try {
   const actionError = await page.locator("#createMonthlyBillsBtn").getAttribute("data-action-error");
   if(actionState!=="completed") {
     const [runState,toast] = await Promise.all([request("billing_runs/"+period),page.locator("#toast").innerText().catch(()=>"")]);
-    throw new Error("Monthly billing action did not complete. actionState="+actionState+" actionError="+actionError+" billingRun="+JSON.stringify(runState)+" toast="+toast);
+    throw new Error("Monthly billing action did not complete. actionState="+actionState+" actionError="+actionError+" billingRun="+JSON.stringify(runState)+" appHouseholds="+JSON.stringify(appHouseholdsBeforeBilling)+" toast="+toast);
   }
   await page.waitForFunction(async ({p,t}) => {
     const r=await fetch("http://127.0.0.1:9000/billing_runs/"+p+"/status.json?auth="+encodeURIComponent(t));
