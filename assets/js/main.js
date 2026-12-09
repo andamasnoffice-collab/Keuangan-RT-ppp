@@ -432,13 +432,18 @@ async function renderDashboard(c){
     runMessage.textContent="Klik sekali untuk membuat tagihan penuh bagi semua rumah aktif dan kontrak.";
   }
   runButton.addEventListener("click",async()=>{
-    if(!confirm(`Buat tagihan penuh periode ${monthKey()} untuk seluruh rumah aktif dan kontrak? Proses ini hanya dapat berhasil satu kali.`))return;
+    runButton.dataset.actionState="confirming";
+    if(!confirm(`Buat tagihan penuh periode ${monthKey()} untuk seluruh rumah aktif dan kontrak? Proses ini hanya dapat berhasil satu kali.`)){runButton.dataset.actionState="cancelled";return;}
+    runButton.dataset.actionState="confirmed";
     runButton.disabled=true;runButton.textContent="Membuat tagihan…";
     try{
+      runButton.dataset.actionState="running";
       const result=await createMonthlyBills(monthKey(),currentUser?.uid);
+      runButton.dataset.actionState="completed";
       toast(`Tagihan ${result.period} berhasil dibuat untuk ${result.householdCount} rumah. Daftar tunggakan publik ikut diperbarui.`);
       await render();
     }catch(err){
+      runButton.dataset.actionState="failed";runButton.dataset.actionError=String(err?.message||err);
       toast("Tagihan tidak dibuat: "+err.message);
       runButton.disabled=false;runButton.textContent="Buat Tagihan Bulan Ini · "+monthKey();
     }
